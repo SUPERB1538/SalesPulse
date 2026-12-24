@@ -1,0 +1,84 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.local.env
+application-local.*
+application-*.local.*
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+
+# Java
+target/
+*.class
+*.jar
+!**/.mvn/wrapper/maven-wrapper.jar
+*.war
+*.hprof
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Web
+node_modules/
+.pnpm-store/
+.vite/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.eslintcache
+
+# Local state, backups and sensitive data
+/Deploy/**/data/
+/Deploy/**/volumes/
+/Deploy/**/runtime/
+/.local/
+/data/
+/backups/
+/exports/
+/uploads/
+private-data/
+customer-data/
+*.dump
+*.sql.gz
+*.xlsx
+*.xls
+*.csv
+logs/
+*.log
+*.log.*
+
+# Model weights and caches
+.cache/
+.weights/
+*.safetensors
+*.onnx
+*.gguf
+*.pt
+*.pth
+pytorch_model*.bin
+
+# Editors and operating systems
+.idea/
+*.iml
+.vscode/
+*.swp
+*.tmp
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini

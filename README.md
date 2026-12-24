@@ -1,1 +1,35 @@
 # SalesPulse
+
+**保脉 InsurePulse** 是面向保险销售团队的实时反馈助手。第一版面向单个部门，销售人员可记录客户反馈、确认 AI 提取的要点，并在权限范围内查询带出处的答案。
+
+**当前进度**　W1 Day 1 已完成仓库初始化和工程规划。当前没有可启动的应用或容器编排。Day 2 将配置 Docker Compose，Day 3 至 Day 5 依次创建 Java、Python 和前端工程。
+
+## MVP 范围
+
+- 保存销售反馈原文和人工确认的结构化信息。
+- 将反馈和知识库文档同步到向量与全文索引。问答展示可访问的出处，证据不足时明确拒答。
+- 按账户权限查询最新业务数据、统计和导出 Excel，记录关键操作，支持失败重试与索引重建。
+
+## 仓库布局
+
+[SalesPulse](https://github.com/SUPERB1538/SalesPulse) 采用单仓多应用结构。下表列出已保留的目录和后续工程名。
+
+| 目录 | 计划内容 |
+| --- | --- |
+| `Backend/Java/` | `insurepulse-api`，Spring Boot 业务 API |
+| `Backend/Python/` | `insurepulse-ai`，FastAPI 问答服务，以及 `insurepulse-worker`，异步索引任务 |
+| `Frontend/` | `insurepulse-web`，React、TypeScript、Vite 和 Ant Design |
+| `Deploy/docker/` | Docker 编排与镜像构建文件 |
+| `Deploy/config/` | 可提交的非敏感配置模板 |
+| `Docs/` | [开发环境与端口](Docs/development/environment.md) · [架构与数据流](Docs/architecture/overview.md) |
+
+开发使用 JDK 17、Python 3.12、Node.js 26.15.1、pnpm 12.30.1 和 Docker Compose。先按环境文档核对工具及端口。根目录的 [环境变量模板](.env.example) 仅列出本地开发所需的配置，凭据留空。
+
+## 命名与协作
+
+- 产品使用 `InsurePulse`，Compose 项目、PostgreSQL 业务库、Keycloak Realm 均为 `insurepulse`，Redis 键以 `insurepulse:` 开头。开发版本为 `0.1.0-SNAPSHOT`，首个发布标签为 `v0.1.0`。
+- Java 根包为 `com.insurepulse`，子包全小写。Java 和 Python 类、React 组件用 PascalCase，Java 方法和 TypeScript 变量用 camelCase。
+- Python 模块、函数、数据库表和字段用 snake_case。API 路径和容器服务名用 kebab-case，环境变量用大写下划线。
+- `main` 为稳定分支。功能用 `feature/*`，修复用 `fix/*`，发布准备按需使用 `release/*`。提交遵循 Conventional Commits，例如 `docs: describe feedback flow`。
+- CI 选用 GitHub Actions。各工程落地后，在拉取请求和推送至 `main` 时按变更目录运行 Java 验证、Python 测试、前端类型检查与构建，以及 Compose 配置校验。Day 1 尚未启用工作流。
+- 提交前检查暂存差异。只提交脱敏样例，客户资料、真实配置、模型权重和本地运行数据不得入库。
