@@ -2,7 +2,25 @@
 
 **保脉 InsurePulse** 是面向保险销售团队的实时反馈助手。第一版面向单个部门，销售人员可记录客户反馈、确认 AI 提取的要点，并在权限范围内查询带出处的答案。
 
-**当前进度**　W1 Day 1 已完成仓库初始化和工程规划。当前没有可启动的应用或容器编排。Day 2 将配置 Docker Compose，Day 3 至 Day 5 依次创建 Java、Python 和前端工程。
+**当前进度**　W1 Day 3 已搭建 Spring Boot 后端，接入 PostgreSQL 和 Redis。Day 4、Day 5 分别创建 Python 和前端工程。
+
+## 启动本地基础设施
+
+首次使用先按[开发环境说明](Docs/development/environment.md)准备镜像和本地凭据。已有 `.env` 时，在仓库根目录运行以下命令。
+
+```powershell
+docker compose up -d --wait --wait-timeout 180
+docker compose ps
+```
+
+[compose.yaml](compose.yaml) 分别运行 PostgreSQL、Redis、Keycloak、etcd、MinIO、Milvus 和 OpenSearch。容器名称均以 `SalesPulse-` 开头，预期七项均为 `healthy`。使用 `docker compose stop` 停止服务并保留数据。
+
+## 启动 Java API
+
+在仓库根目录运行 `.\Backend\Java\insurepulse-api\dev.ps1 run`。启动前确保 PostgreSQL 和 Redis 已就绪。默认访问 [健康检查](http://127.0.0.1:8080/actuator/health) 和 [Swagger UI](http://127.0.0.1:8080/swagger-ui/index.html)。
+
+运行 `.\Backend\Java\insurepulse-api\dev.ps1 verify` 可执行真实数据库集成测试并打包。详见[后端运行与测试说明](Docs/development/environment.md#java-后端)。
+
 
 ## MVP 范围
 
@@ -12,22 +30,22 @@
 
 ## 仓库布局
 
-[SalesPulse](https://github.com/SUPERB1538/SalesPulse) 采用单仓多应用结构。下表列出已保留的目录和后续工程名。
+[SalesPulse](https://github.com/SUPERB1538/SalesPulse) 采用单仓多应用结构。下表列出当前目录和应用规划。
 
 | 目录 | 计划内容 |
 | --- | --- |
-| `Backend/Java/` | `insurepulse-api`，Spring Boot 业务 API |
+| [Backend/Java/insurepulse-api](Backend/Java/insurepulse-api) | Spring Boot 业务 API |
 | `Backend/Python/` | `insurepulse-ai`，FastAPI 问答服务，以及 `insurepulse-worker`，异步索引任务 |
 | `Frontend/` | `insurepulse-web`，React、TypeScript、Vite 和 Ant Design |
-| `Deploy/docker/` | Docker 编排与镜像构建文件 |
-| `Deploy/config/` | 可提交的非敏感配置模板 |
+| `Deploy/docker/` | SmartCN 镜像构建文件 |
+| `Deploy/config/` | 本地配置生成及数据库初始化脚本 |
 | `Docs/` | [开发环境与端口](Docs/development/environment.md) · [架构与数据流](Docs/architecture/overview.md) |
 
 开发使用 JDK 17、Python 3.12、Node.js 26.15.1、pnpm 12.30.1 和 Docker Compose。先按环境文档核对工具及端口。根目录的 [环境变量模板](.env.example) 仅列出本地开发所需的配置，凭据留空。
 
 ## 命名与协作
 
-- 产品使用 `InsurePulse`，Compose 项目、PostgreSQL 业务库、Keycloak Realm 均为 `insurepulse`，Redis 键以 `insurepulse:` 开头。开发版本为 `0.1.0-SNAPSHOT`，首个发布标签为 `v0.1.0`。
+- 产品使用 `InsurePulse`，Compose 项目名为 `salespulse`，PostgreSQL 业务库、Keycloak Realm 均为 `insurepulse`，Redis 键以 `insurepulse:` 开头。开发版本为 `0.1.0-SNAPSHOT`，首个发布标签为 `v0.1.0`。
 - Java 根包为 `com.insurepulse`，子包全小写。Java 和 Python 类、React 组件用 PascalCase，Java 方法和 TypeScript 变量用 camelCase。
 - Python 模块、函数、数据库表和字段用 snake_case。API 路径和容器服务名用 kebab-case，环境变量用大写下划线。
 - `main` 为稳定分支。功能用 `feature/*`，修复用 `fix/*`，发布准备按需使用 `release/*`。提交遵循 Conventional Commits，例如 `docs: describe feedback flow`。

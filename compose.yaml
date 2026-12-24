@@ -1,0 +1,221 @@
+name: salespulse
+
+x-service: &service
+  restart: unless-stopped
+  stop_grace_period: 60s
+  logging:
+    driver: local
+    options:
+      max-size: "20m"
+      max-file: "3"
+
+x-health: &health
+  interval: 15s
+  timeout: 6s
+  start_period: 30s
+  start_interval: 3s
+  retries: 5
+
+services:
+  postgres:
+    <<: *service
+    container_name: SalesPulse-postgres
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?Set PG_ADMIN_PASSWORD}
+      POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
+      APP_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      APP_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      APP_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?Set KC_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./Deploy/config/init-postgres.sh:/docker-entrypoint-initdb.d/01-databases.sh:ro
+    healthcheck:
+      <<: *health
+      test:
+        - CMD-SHELL
+        - PGPASSWORD="$$APP_PASSWORD" psql -X -h 127.0.0.1 -U "$$APP_USER" -d "$$APP_DB" -Atqc 'SELECT 1' | grep -qx 1
+
+  redis:
+    <<: *service
+    container_name: SalesPulse-redis
+    image: redis:8
+    command: [redis-server, /etc/redis/redis.conf]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    configs:
+      - source: redis_config
+        target: /etc/redis/redis.conf
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis:/data
+    healthcheck:
+      <<: *health
+      test: [CMD-SHELL, "redis-cli ping | grep -qx PONG"]
+
+  keycloak:
+    <<: *service
+    container_name: SalesPulse-keycloak
+    image: quay.io/keycloak/keycloak:26.0.0
+    command: [start-dev]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?Set KC_DB_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?Set KC_BOOTSTRAP_ADMIN_USERNAME}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?Set KC_BOOTSTRAP_ADMIN_PASSWORD}
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: -Xms128m -Xmx768m
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8081}:8080"
+    healthcheck:
+      <<: *health
+      start_period: 100s
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/9000
+          printf 'GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          read -r protocol status rest <&3
+          [[ "$$status" == 200 ]]
+
+  etcd:
+    <<: *service
+    container_name: SalesPulse-etcd
+    image: quay.io/coreos/etcd:v3.5.25
+    networks: [metadata]
+    command:
+      - etcd
+      - --data-dir=/var/lib/etcd
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+      - --auto-compaction-mode=revision
+      - --auto-compaction-retention=1000
+    volumes:
+      - etcd:/var/lib/etcd
+    healthcheck:
+      <<: *health
+      test: [CMD, etcdctl, endpoint, health]
+
+  minio:
+    <<: *service
+    container_name: SalesPulse-minio
+    image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z
+    command: [server, /data, --console-address, ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio:/data
+    healthcheck:
+      <<: *health
+      test: [CMD, curl, -fsS, http://127.0.0.1:9000/minio/health/ready]
+
+  milvus:
+    <<: *service
+    container_name: SalesPulse-milvus
+    image: milvusdb/milvus:v2.6.27
+    command: [milvus, run, standalone]
+    networks: [default, metadata]
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+      MINIO_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+    configs:
+      - source: milvus_config
+        target: /milvus/configs/user.yaml
+    ports:
+      - "127.0.0.1:${MILVUS_PORT:-19530}:19530"
+      - "127.0.0.1:${MILVUS_HEALTH_PORT:-9091}:9091"
+    volumes:
+      - milvus:/var/lib/milvus
+    healthcheck:
+      <<: *health
+      start_period: 100s
+      test: [CMD, curl, -fsS, http://127.0.0.1:9091/healthz]
+
+  opensearch:
+    <<: *service
+    container_name: SalesPulse-opensearch
+    image: insurepulse-opensearch:3.10.1-smartcn
+    pull_policy: never
+    # This local image lacks the optional Performance Analyzer agent configuration.
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        if [[ -d plugins/opensearch-performance-analyzer ]]; then
+          bin/opensearch-plugin remove opensearch-performance-analyzer
+        fi
+        exec ./opensearch-docker-entrypoint.sh opensearch
+    environment:
+      discovery.type: single-node
+      OPENSEARCH_JAVA_OPTS: -Xms1g -Xmx1g -XX:ActiveProcessorCount=4
+      OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_INITIAL_ADMIN_PASSWORD:?Set OPENSEARCH_INITIAL_ADMIN_PASSWORD}
+    ports:
+      - "127.0.0.1:${OPENSEARCH_PORT:-9200}:9200"
+    volumes:
+      - opensearch:/usr/share/opensearch/data
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      <<: *health
+      start_period: 120s
+      test:
+        - CMD-SHELL
+        - |
+          printf 'user = "admin:%s"\n' "$$OPENSEARCH_INITIAL_ADMIN_PASSWORD" |
+          curl -kfsS --config - https://127.0.0.1:9200/_cluster/health |
+          grep -Eq '"status":"(green|yellow)"'
+
+configs:
+  redis_config:
+    content: |
+      dir /data
+      appendonly yes
+      appendfsync everysec
+      requirepass "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"
+  milvus_config:
+    content: |
+      common:
+        security:
+          authorizationEnabled: true
+          defaultRootPassword: "${MILVUS_ROOT_PASSWORD:?Set MILVUS_ROOT_PASSWORD}"
+      minio:
+        bucketName: salespulse-milvus
+      log:
+        level: warn
+
+networks:
+  metadata:
+    internal: true
+
+volumes:
+  postgres:
+  redis:
+  etcd:
+  minio:
+  milvus:
+  opensearch:

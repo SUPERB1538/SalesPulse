@@ -7,12 +7,12 @@
 | 用途 | 本机已验证 | 工程约定 |
 | --- | --- | --- |
 | 版本控制 | Git 2.50.1.windows.1 | UTF-8，默认 LF，Windows 脚本 CRLF |
-| Java | Temurin 17.0.21.1，Maven 3.10.3 | Day 3 采用 Spring Boot 4.2.x、JDK 17 和 Maven Wrapper 3.9.x |
+| Java | Temurin 17.0.21.1，Maven 3.10.3 | Spring Boot 4.2.1、JDK 17 和 Maven Wrapper 3.9.16 |
 | Python | CPython 3.12.16，uv 0.14.0 | Day 4 用 uv 为 AI 和 Worker 分别管理依赖，提交各自的 uv.lock |
 | 前端 | Node.js 26.15.1，pnpm 12.30.1 | 沿用本机版本。Day 5 采用 React 19、TypeScript 5、Ant Design 5 和 Vite，提交 pnpm-lock.yaml |
-| 容器 | Docker CLI 29.10.2，Compose v5.8.1 | 使用 Linux 容器，Compose 项目名为 insurepulse |
+| 容器 | Docker CLI 29.10.2，Compose v5.8.1 | 使用 Linux 容器，Compose 项目名为 salespulse |
 
-Spring Boot 按 [4.2 系列系统要求](https://docs.spring.io/spring-boot/4.2/system-requirements.html) 选择，兼容项目的 JDK 17 和 Maven 3.9.x。Day 3 建项时锁定补丁版本并验证依赖。
+Spring Boot 按 [4.2 系列系统要求](https://docs.spring.io/spring-boot/4.2/system-requirements.html) 选择，兼容项目的 JDK 17 和 Maven 3.9.x。后端使用项目内的 Wrapper，系统 Maven 版本不影响构建。
 
 ### PowerShell 复查
 
@@ -26,7 +26,7 @@ javac -version
 mvn.cmd -version
 ```
 
-三条命令的 Java 主版本均应为 17。Python 解释器由 uv 管理，可独立于系统默认 Python 定位。
+三条命令的 Java 主版本均应为 17。运行后端的 `dev.ps1` 时无需手动切换。Python 解释器由 uv 管理，可独立于系统默认 Python 定位。
 
 ```powershell
 $python = uv python find 3.12 --offline --no-python-downloads
@@ -54,7 +54,7 @@ docker compose version
 
 ## 端口与访问地址
 
-计划在宿主机使用 `127.0.0.1`。前端地址为 `http://127.0.0.1:5173`，业务 API 地址为 `http://127.0.0.1:8080`。容器互访使用 Compose 服务名和容器端口。
+宿主机端口绑定到 `127.0.0.1`。后续前端地址为 `http://127.0.0.1:5173`，业务 API 地址为 `http://127.0.0.1:8080`。容器互访使用 Compose 服务名和容器端口。
 
 | 服务 | 应用或容器端口 | 宿主机端口 | 模板变量 |
 | --- | ---: | ---: | --- |
@@ -72,7 +72,7 @@ docker compose version
 | OpenSearch | 9200 | 9200 | OPENSEARCH_PORT |
 | etcd | 2379 | 仅容器网络 | 无 |
 
-Day 1 检查时，上述端口均无 TCP 监听。启动服务前可再次检查占用情况。
+运行以下命令可检查本机端口占用。Docker 运行后，映射的端口会由 Docker 监听。
 
 ```powershell
 Get-NetTCPConnection -State Listen |
@@ -80,10 +80,88 @@ Get-NetTCPConnection -State Listen |
     Select-Object LocalAddress, LocalPort, OwningProcess
 ```
 
-## 配置管理
+## 启停 Docker 基础设施
 
-以仓库根目录的 [.env.example](../../.env.example) 为准。Day 2 配置 Compose 时，若本地尚无 `.env`，可复制模板并在本地填写所需凭据。模板不能直接用于启动服务。
+从项目根目录操作。Compose 项目名是 `salespulse`，七个容器共用 `SalesPulse-` 前缀。日常启动和检查可使用以下命令。
 
-- `COMPOSE_PROJECT_NAME` 和 `BIND_HOST` 控制项目名及绑定地址。更改 `API_PORT` 时同步更新 `VITE_API_BASE_URL`。所有 `VITE_` 变量都应视为公开内容。
-- `POSTGRES_DB`、`POSTGRES_USER`、`REDIS_KEY_PREFIX` 和 `KEYCLOAK_REALM` 约定本地命名。数据库、缓存、对象存储、身份服务及搜索服务分别使用独立凭据。
-- `LLM_BASE_URL` 和 `LLM_API_KEY` 只提供给 AI 服务。真实密钥、含客户信息的原件和导出文件均不得提交。
+```powershell
+docker compose config --quiet
+docker compose up -d --wait --wait-timeout 180
+docker compose ps
+```
+
+首次在其他机器上运行时，先准备好上表中的镜像。OpenSearch 使用本地 SmartCN 镜像，如果缺少该镜像，可以从根目录执行以下构建命令。构建需要访问插件下载源。
+
+```powershell
+docker build -f Deploy/docker/SmartCN.Dockerfile -t insurepulse-opensearch:3.10.1-smartcn Deploy/docker
+```
+
+若还没有根目录 `.env`，先用 PowerShell 执行 `./Deploy/config/New-LocalEnv.ps1`。脚本根据 [.env.example](../../.env.example) 生成独立随机密码，拒绝覆盖已有文件。已有数据卷必须保留原凭据。首次创建的数据库账户不会随模板变更自动重置。不要提交 `.env` 或分享展开后的 Compose 配置。
+
+| 容器 | 本机访问与验证 | 数据位置 |
+| --- | --- | --- |
+| `SalesPulse-postgres` | `127.0.0.1:5432`，使用 `POSTGRES_DB`、`POSTGRES_USER` 和 `POSTGRES_PASSWORD` 连接业务库 | `salespulse_postgres` |
+| `SalesPulse-redis` | `127.0.0.1:6379`，需 `REDIS_PASSWORD`，启用 AOF 每秒刷盘 | `salespulse_redis` |
+| `SalesPulse-keycloak` | [管理控制台](http://127.0.0.1:8081/admin/)，首次使用 `KC_BOOTSTRAP_ADMIN_USERNAME` 和 `KC_BOOTSTRAP_ADMIN_PASSWORD` | PostgreSQL 的 `keycloak` 库 |
+| `SalesPulse-etcd` | 仅在内部网络使用 `etcd:2379`，供 Milvus 保存元数据 | `salespulse_etcd` |
+| `SalesPulse-minio` | [控制台](http://127.0.0.1:9001)，S3 API 使用 9000，使用 `MINIO_ROOT_USER` 和 `MINIO_ROOT_PASSWORD` | `salespulse_minio` |
+| `SalesPulse-milvus` | `127.0.0.1:19530`，本地管理员为 `root`，密码为 `MILVUS_ROOT_PASSWORD`，可查看[就绪状态](http://127.0.0.1:9091/healthz) | `salespulse_milvus`、etcd 及 MinIO 的 `salespulse-milvus` 桶 |
+| `SalesPulse-opensearch` | [HTTPS 集群状态](https://127.0.0.1:9200/_cluster/health)，账号 `admin`，密码为 `OPENSEARCH_INITIAL_ADMIN_PASSWORD` | `salespulse_opensearch` |
+
+### 日常操作
+
+```powershell
+docker compose logs --tail 80 milvus
+docker compose exec redis redis-cli ping
+docker compose exec etcd etcdctl endpoint health
+docker compose stop
+```
+
+最后一条会停掉七项服务并保留数据。再次启动时使用上面的 `up` 命令。不要使用 `down -v`，该选项会删除项目数据卷。
+
+### 初始化和依赖
+
+- PostgreSQL 只在空数据卷上运行 [初始化脚本](../../Deploy/config/init-postgres.sh)，分别创建应用和 Keycloak 账户及数据库。管理账户 `postgres` 使用 `PG_ADMIN_PASSWORD`。Java 应使用业务账户。
+- Keycloak 等待 PostgreSQL 就绪。当前启用开发模式，使用 `master` 管理入口。业务 Realm、客户端和登录流程留到 W2。
+- Milvus 等待 etcd 和 MinIO 就绪。应用使用的文档桶应与 Milvus 内部存储分开。
+- OpenSearch 使用单节点、本地演示证书和 SmartCN，浏览器会提示证书不受信任。当前镜像缺少可选性能分析组件的配套配置，启动时只在该容器中移除该插件。此配置仅用于本地开发。
+- 前端仅可读取公开的 `VITE_` 配置。更改 `API_PORT` 时同步更新 `VITE_API_BASE_URL`。模型服务的凭据不传入这七个容器。
+
+## Java 后端
+
+后端是 [Backend/Java/insurepulse-api](../../Backend/Java/insurepulse-api) 下的独立 Maven 工程，使用 JDK 17、Spring Boot 4.2.1 和 Maven Wrapper 3.9.16。API 运行在宿主机。它只需要 PostgreSQL 和 Redis 在线，其他容器可以独立启停。
+
+### 在 PowerShell 中运行
+
+从仓库根目录执行。首次运行会从 Maven Central 下载 Maven 和依赖。脚本自动寻找当前或相邻目录下的 JDK 17，也可以用 `-JdkHome` 指定位置。
+
+```powershell
+docker compose up -d --wait postgres redis
+.\Backend\Java\insurepulse-api\dev.ps1 verify
+.\Backend\Java\insurepulse-api\dev.ps1 run
+```
+
+- `verify` 在随机本机端口运行集成测试，再生成可执行 JAR。测试使用配置指向的本地开发库，会执行待应用的迁移。事务测试只在当前事务内设置标记。
+- `run` 启动 API，按 Ctrl+C 停止。若 8080 已被占用，可以在当前终端指定另一个 `API_PORT`。
+- `package` 跳过集成测试，可在 PostgreSQL 和 Redis 未运行时打包。产物位于工程的 `target/insurepulse-api-0.1.0-SNAPSHOT.jar`。
+- 脚本只读取根目录 `.env` 中的 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、主机及端口变量。已设置的进程环境变量优先。请勿用生产凭据运行本地脚本。
+
+在 IntelliJ IDEA 中打开 [pom.xml](../../Backend/Java/insurepulse-api/pom.xml)，选用 JDK 17 和 Maven Wrapper，运行 `com.insurepulse.InsurePulseApplication`。直接使用 IDE 或 JAR 启动时需自行提供上述环境变量。直接调用 Maven 时，将 `INSUREPULSE_INTEGRATION_TESTS` 设为 `true` 才会启用集成测试。
+
+### 启动验收
+
+| 本地地址 | 用途 |
+| --- | --- |
+| [整体健康状态](http://127.0.0.1:8080/actuator/health) | 汇总应用和依赖的健康状态 |
+| [存活检查](http://127.0.0.1:8080/actuator/health/liveness) | 判断应用进程是否存活 |
+| [就绪检查](http://127.0.0.1:8080/actuator/health/readiness) | 检查应用、PostgreSQL 和 Redis 是否可用 |
+| [Swagger UI](http://127.0.0.1:8080/swagger-ui/index.html) | 查看本地 API 文档 |
+| [OpenAPI JSON](http://127.0.0.1:8080/v3/api-docs) | 后续前端联调用的接口描述 |
+
+正常时三个健康端点均返回 HTTP 200 和 `UP`。只公开 Actuator 的健康端点，响应隐藏组件详情。当前尚无登录和销售反馈 API。
+
+### 数据库约定
+
+Flyway 在业务库中管理 `insurepulse` schema 和 `flyway_schema_history`。首次迁移限定 schema 访问权限，不创建业务表。后续迁移放在 [db/migration](../../Backend/Java/insurepulse-api/src/main/resources/db/migration)，从 `V2__描述.sql` 开始递增，不修改已执行的脚本。Keycloak 使用独立数据库。
+
+[Spring Boot 4.2 的 jOOQ 集成](https://docs.spring.io/spring-boot/reference/data/sql.html#data.sql.jooq) 要求 Java 21。为保留 JDK 17，项目使用 jOOQ 3.19.40，通过 `TransactionAwareDataSourceProxy` 与 Spring JDBC 共享事务。业务代码注入 `DSLContext`，在服务层使用 Spring 的 `@Transactional`。

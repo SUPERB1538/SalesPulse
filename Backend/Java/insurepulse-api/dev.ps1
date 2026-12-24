@@ -1,0 +1,72 @@
+# Run from PowerShell without changing the caller's Java or database environment.
+[CmdletBinding()]
+param(
+    [ValidateSet('run', 'verify', 'package')]
+    [string]$Action = 'run',
+    [string]$JdkHome = $env:JAVA17_HOME
+)
+
+$ErrorActionPreference = 'Stop'
+$keys = @('POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PASSWORD', 'POSTGRES_PORT',
+          'POSTGRES_HOST', 'REDIS_PASSWORD', 'REDIS_PORT', 'REDIS_HOST', 'API_PORT')
+$saved = @{}
+foreach ($key in $keys + @('JAVA_HOME', 'Path', 'INSUREPULSE_INTEGRATION_TESTS')) {
+    $saved[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
+}
+
+Push-Location $PSScriptRoot
+try {
+    if (-not $JdkHome) {
+        $candidates = @($env:JAVA_HOME)
+        if ($env:JAVA_HOME) {
+            $candidates += Join-Path $env:JAVA_HOME 'jdk17'
+            $candidates += Join-Path (Split-Path -Parent $env:JAVA_HOME) 'jdk17'
+        }
+        $compiler = Get-Command javac.exe -ErrorAction SilentlyContinue
+        if ($compiler) { $candidates += Split-Path -Parent (Split-Path -Parent $compiler.Source) }
+        $JdkHome = $candidates | Where-Object {
+            $_ -and (Test-Path -LiteralPath "$_\release") -and
+            (Select-String -Quiet -LiteralPath "$_\release" -Pattern '^JAVA_VERSION="17[."]')
+        } | Select-Object -First 1
+    }
+    if (-not $JdkHome -or -not (Test-Path -LiteralPath "$JdkHome\bin\javac.exe")) {
+        throw 'Provide a JDK 17 directory with -JdkHome or JAVA17_HOME.'
+    }
+    $env:JAVA_HOME = (Resolve-Path -LiteralPath $JdkHome).Path
+    $env:Path = "$env:JAVA_HOME\bin;$env:Path"
+
+    if ($Action -ne 'package') {
+        $file = Join-Path $PSScriptRoot '..\..\..\.env'
+        if (Test-Path -LiteralPath $file) {
+            foreach ($line in Get-Content -LiteralPath $file -Encoding UTF8) {
+                if ($line -match '^([A-Z_]+)=(.*)$' -and $keys -contains $Matches[1]) {
+                    if (-not $saved[$Matches[1]]) {
+                        [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+                    }
+                }
+            }
+        }
+        if (-not $env:POSTGRES_PASSWORD -or -not $env:REDIS_PASSWORD) {
+            throw 'Set POSTGRES_PASSWORD and REDIS_PASSWORD in the root .env or process environment.'
+        }
+    }
+
+    switch ($Action) {
+        'verify' {
+            $env:INSUREPULSE_INTEGRATION_TESTS = 'true'
+            & .\mvnw.cmd -B -ntp verify
+        }
+        'package' { & .\mvnw.cmd -B -ntp package -DskipTests }
+        'run' { & .\mvnw.cmd -B -ntp spring-boot:run }
+    }
+    if ($LASTEXITCODE) { throw "Maven failed ($LASTEXITCODE)" }
+} finally {
+    Pop-Location
+    foreach ($key in $saved.Keys) {
+        if ($null -eq $saved[$key]) {
+            Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue
+        } else {
+            [Environment]::SetEnvironmentVariable($key, $saved[$key], 'Process')
+        }
+    }
+}
