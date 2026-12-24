@@ -1,0 +1,27 @@
+[project]
+name = "insurepulse-ai"
+version = "0.1.0.dev0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.34,<1",
+    "httpx>=0.28,<1",
+    "pydantic>=2.10,<3",
+    "insurepulse-search",
+]
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[project.scripts]
+insurepulse-ai = "insurepulse_ai.__main__:main"
+
+[tool.uv.sources]
+insurepulse-search = { path = "../insurepulse-search", editable = true }
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.11,<1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "../insurepulse-search/tests"]

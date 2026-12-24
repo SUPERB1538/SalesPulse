@@ -1,0 +1,23 @@
+[project]
+name = "insurepulse-worker"
+version = "0.1.0.dev0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "insurepulse-search",
+]
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[project.scripts]
+insurepulse-worker = "insurepulse_worker.__main__:main"
+
+[tool.uv.sources]
+insurepulse-search = { path = "../insurepulse-search", editable = true }
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.11,<1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

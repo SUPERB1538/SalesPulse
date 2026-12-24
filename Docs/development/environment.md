@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | 版本控制 | Git 2.50.1.windows.1 | UTF-8，默认 LF，Windows 脚本 CRLF |
 | Java | Temurin 17.0.21.1，Maven 3.10.3 | Spring Boot 4.2.1、JDK 17 和 Maven Wrapper 3.9.16 |
-| Python | CPython 3.12.16，uv 0.14.0 | Day 4 用 uv 为 AI 和 Worker 分别管理依赖，提交各自的 uv.lock |
-| 前端 | Node.js 26.15.1，pnpm 12.30.1 | 沿用本机版本。Day 5 采用 React 19、TypeScript 5、Ant Design 5 和 Vite，提交 pnpm-lock.yaml |
+| Python | CPython 3.12.16，uv 0.14.0 | AI 和 Worker 使用独立的 uv 虚拟环境和锁文件 |
+| 前端 | Node.js 26.15.1，pnpm 12.30.1 | 沿用本机版本。采用 React 19、TypeScript 5、Ant Design 5 和 Vite，提交 pnpm-lock.yaml |
 | 容器 | Docker CLI 29.10.2，Compose v5.8.1 | 使用 Linux 容器，Compose 项目名为 salespulse |
 
 Spring Boot 按 [4.2 系列系统要求](https://docs.spring.io/spring-boot/4.2/system-requirements.html) 选择，兼容项目的 JDK 17 和 Maven 3.9.x。后端使用项目内的 Wrapper，系统 Maven 版本不影响构建。
@@ -54,7 +54,7 @@ docker compose version
 
 ## 端口与访问地址
 
-宿主机端口绑定到 `127.0.0.1`。后续前端地址为 `http://127.0.0.1:5173`，业务 API 地址为 `http://127.0.0.1:8080`。容器互访使用 Compose 服务名和容器端口。
+宿主机端口绑定到 `127.0.0.1`。前端地址为 `http://127.0.0.1:5173`，业务 API 地址为 `http://127.0.0.1:8080`。容器互访使用 Compose 服务名和容器端口。
 
 | 服务 | 应用或容器端口 | 宿主机端口 | 模板变量 |
 | --- | ---: | ---: | --- |
@@ -125,7 +125,7 @@ docker compose stop
 - Keycloak 等待 PostgreSQL 就绪。当前启用开发模式，使用 `master` 管理入口。业务 Realm、客户端和登录流程留到 W2。
 - Milvus 等待 etcd 和 MinIO 就绪。应用使用的文档桶应与 Milvus 内部存储分开。
 - OpenSearch 使用单节点、本地演示证书和 SmartCN，浏览器会提示证书不受信任。当前镜像缺少可选性能分析组件的配套配置，启动时只在该容器中移除该插件。此配置仅用于本地开发。
-- 前端仅可读取公开的 `VITE_` 配置。更改 `API_PORT` 时同步更新 `VITE_API_BASE_URL`。模型服务的凭据不传入这七个容器。
+- Vite 读取 `WEB_PORT` 和 `API_PORT`，自动生成本机 API 文档地址。前端不读取后端凭据，模型服务的凭据不传入这七个容器。
 
 ## Java 后端
 
@@ -156,7 +156,7 @@ docker compose up -d --wait postgres redis
 | [存活检查](http://127.0.0.1:8080/actuator/health/liveness) | 判断应用进程是否存活 |
 | [就绪检查](http://127.0.0.1:8080/actuator/health/readiness) | 检查应用、PostgreSQL 和 Redis 是否可用 |
 | [Swagger UI](http://127.0.0.1:8080/swagger-ui/index.html) | 查看本地 API 文档 |
-| [OpenAPI JSON](http://127.0.0.1:8080/v3/api-docs) | 后续前端联调用的接口描述 |
+| [OpenAPI JSON](http://127.0.0.1:8080/v3/api-docs) | 前端联调用的接口描述 |
 
 正常时三个健康端点均返回 HTTP 200 和 `UP`。只公开 Actuator 的健康端点，响应隐藏组件详情。当前尚无登录和销售反馈 API。
 
@@ -165,3 +165,101 @@ docker compose up -d --wait postgres redis
 Flyway 在业务库中管理 `insurepulse` schema 和 `flyway_schema_history`。首次迁移限定 schema 访问权限，不创建业务表。后续迁移放在 [db/migration](../../Backend/Java/insurepulse-api/src/main/resources/db/migration)，从 `V2__描述.sql` 开始递增，不修改已执行的脚本。Keycloak 使用独立数据库。
 
 [Spring Boot 4.2 的 jOOQ 集成](https://docs.spring.io/spring-boot/reference/data/sql.html#data.sql.jooq) 要求 Java 21。为保留 JDK 17，项目使用 jOOQ 3.19.40，通过 `TransactionAwareDataSourceProxy` 与 Spring JDBC 共享事务。业务代码注入 `DSLContext`，在服务层使用 Spring 的 `@Transactional`。
+
+## Python AI 与 Worker
+
+两个应用使用 Python 3.12，各自维护 `.venv`、`pyproject.toml` 和 `uv.lock`，通过相对路径引用同一个 [insurepulse-search](../../Backend/Python/insurepulse-search) 包。这个包只提供配置和检索客户端，无需单独启动。开发时保留三个目录的相对位置。
+
+### 首次准备
+
+在仓库根目录使用 PowerShell。先按上面的 Docker 说明准备根目录 `.env` 和镜像。本机已有凭据时保留原文件。uv 使用已安装的 Python 3.12。
+
+```powershell
+docker compose up -d --wait --wait-timeout 180 milvus opensearch
+.\Backend\Python\dev.ps1 sync
+.\Backend\Python\dev.ps1 verify
+```
+
+`sync` 按各自的锁文件安装依赖，并从 `SalesPulse-opensearch` 读取公开的 CA 证书到 `.local/opensearch-ca.pem`。证书没有加入系统信任库。如果重建容器后证书发生变化，重新执行 `sync`。设置 `OPENSEARCH_CA_FILE` 为已有 CA 文件的绝对路径时，脚本会跳过导出。
+
+### 启动与验收
+
+在两个终端中分别执行下列命令，按 Ctrl+C 停止对应进程。
+
+| 目标 | 在仓库根目录执行 |
+| --- | --- |
+| FastAPI | `.\Backend\Python\dev.ps1 ai` |
+| 常驻 Worker | `.\Backend\Python\dev.ps1 worker` |
+
+- [存活检查](http://127.0.0.1:8000/health/liveness) 只验证 HTTP 服务能否响应。
+- [就绪检查](http://127.0.0.1:8000/health/readiness) 使用 PyMilvus 列出集合，使用 opensearch-py 检查集群状态和 SmartCN 中文分词。空集合允许通过。两个依赖均可用时返回 HTTP 200 和 `{"status":"UP","milvus":true,"opensearch":true}`，否则返回 HTTP 503 和各自的可用状态。
+- [Swagger UI](http://127.0.0.1:8000/docs) 和 [OpenAPI JSON](http://127.0.0.1:8000/openapi.json) 描述当前健康检查接口。AI 只绑定本机，业务请求后续通过 Java API 进入。
+- Worker 不监听 HTTP 端口。启动后立即检查依赖，正常时每 30 秒检查一次，故障时每 5 秒重试。当前阶段不领取业务任务，不调用大模型，也不写入索引。后续接入 Java 任务接口时再加入版本校验和索引处理。
+
+| 验证命令 | 范围 |
+| --- | --- |
+| `.\Backend\Python\dev.ps1 test` | 运行两个应用及共享包的 pytest 测试，无需运行 Docker |
+| `.\Backend\Python\dev.ps1 check` | 运行一次 Worker 真实检查。正常时退出码为 0，任一服务不可用时失败 |
+| `.\Backend\Python\dev.ps1 verify` | 先执行测试，再执行一次真实检查 |
+
+### 配置与 PyCharm
+
+配置以进程环境变量为先，其次使用根目录 `.env`。默认端口对应 `AI_PORT=8000`、`MILVUS_PORT=19530` 和 `OPENSEARCH_PORT=9200`。本地开发复用 Day 2 的 `MILVUS_ROOT_PASSWORD` 和 `OPENSEARCH_INITIAL_ADMIN_PASSWORD`，分别对应 `root`、`admin`。这些凭据权限较高，仅用于本机开发。连接 OpenSearch 时验证 CA 和主机名。不要把 `.env`、证书或虚拟环境提交到 Git。
+
+在 PyCharm 中分别选择下面的现有解释器。以仓库为起点，运行模块时选择对应的应用目录作为工作目录。
+
+| 应用 | Windows 解释器路径 | Python 模块 |
+| --- | --- | --- |
+| AI | `Backend\Python\insurepulse-ai\.venv\Scripts\python.exe` | `insurepulse_ai` |
+| Worker | `Backend\Python\insurepulse-worker\.venv\Scripts\python.exe` | `insurepulse_worker` |
+
+## React 前端与三端联调
+
+[insurepulse-web](../../Frontend/insurepulse-web) 使用 React 19、TypeScript 5、Vite、Ant Design 5、React Router 和 TanStack Query。当前提供开发环境的运行概览和检查记录，尚未接入登录及销售业务。使用本机的 Node.js 26.15.1、pnpm 12.30.1 和仓库中的锁文件。
+
+### 本地启动
+
+在仓库根目录打开 PowerShell，首次安装依赖或拉取锁文件变更后执行以下准备命令。全新环境需要先按照上文生成本地凭据、准备 SmartCN 镜像。
+
+```powershell
+docker compose up -d --wait --wait-timeout 180
+.\Backend\Python\dev.ps1 sync
+pnpm --dir Frontend/insurepulse-web install --frozen-lockfile
+```
+
+然后分别在三个终端中执行下表命令。每个进程都在前台运行，按 Ctrl+C 可单独停止。Worker 无需参与三端检查。
+
+| 终端 | 命令 | 验收地址 |
+| --- | --- | --- |
+| Python AI | `.\Backend\Python\dev.ps1 ai` | [AI 就绪](http://127.0.0.1:8000/health/readiness) |
+| Java API | `.\Backend\Java\insurepulse-api\dev.ps1 run` | [聚合检查](http://127.0.0.1:8080/api/v1/system/health) |
+| React | `pnpm --dir Frontend/insurepulse-web dev` | [运行概览](http://127.0.0.1:5173/) |
+
+页面默认在前台每 30 秒刷新，可以暂停或手动检查。点击服务卡片可查看检查范围和路径。[检查记录](http://127.0.0.1:5173/history) 只保留当前页面的最近 60 次结果，重新加载后清空。使用默认端口时，在第四个终端执行 `pnpm --dir Frontend/insurepulse-web smoke`，可用本机 Chrome 验证真实连接、刷新、详情、历史页、异常展示和不同屏幕宽度。调整前端端口后要同步给测试进程设置 `WEB_PORT`。
+
+### 健康检查与 API 契约
+
+- 浏览器请求同源的 `/health.json` 和 `/api/v1/system/health`。Vite 开发及预览服务器仅将 `/api/` 转发给本机 Java。后续静态部署也需要提供这个代理和 SPA 路由回退。
+- Java 读取 Actuator 的 readiness 结果，再请求 Python 的 `/health/readiness`。仅返回 `api` 和 `ai` 各自的 `status`、`latencyMs`。各项耗时对应不同的检查步骤，不代表端到端业务耗时。
+- `UP` 表示已就绪，`DOWN` 表示服务返回了异常结果，`UNREACHABLE` 表示无法连接。两个后端都正常时响应 HTTP 200，否则响应 HTTP 503 并保留分项结果。若浏览器无法获取 Java 报告，AI 显示“待确认”。
+- 公开业务接口统一采用 `/api/v1/` 前缀，路径用小写连字符，JSON 字段用 camelCase。接口变更后先运行 Java 集成测试导出 `target/openapi.json`，再生成 [OpenAPI 快照](../../Frontend/insurepulse-web/openapi.json) 和 [TypeScript 类型](../../Frontend/insurepulse-web/src/api.d.ts)。两份生成文件一起纳入版本管理。
+
+```powershell
+.\Backend\Java\insurepulse-api\dev.ps1 verify
+pnpm --dir Frontend/insurepulse-web api:generate
+pnpm --dir Frontend/insurepulse-web api:check --from-java
+pnpm --dir Frontend/insurepulse-web verify
+```
+
+只验证已有前端契约、Vitest、类型和生产构建时，执行最后一条即可。构建产物位于 `Frontend/insurepulse-web/dist`。
+
+### GitHub Actions
+
+[CI 工作流](../../.github/workflows/ci.yml) 配置了向 `main` 推送、向 `main` 提交拉取请求和手动触发。为了避免把本地凭据传到 CI，Java 任务在临时运行器上单独生成开发凭据。
+
+| 任务 | 覆盖范围 |
+| --- | --- |
+| Compose, Java and React | 校验 Compose，启动 PostgreSQL 和 Redis，运行 Maven 集成测试，校验 Java 与前端契约一致，执行 Vitest、TypeScript 检查及生产构建 |
+| Python AI and Worker | 按两份 uv 锁文件安装依赖，运行不依赖在线服务的 pytest、Ruff 代码和格式检查 |
+
+真实 Milvus、SmartCN 和 Chrome 联调保留为本地验收项。可通过 `.\Backend\Python\dev.ps1 verify` 和前述 `smoke` 命令复查。

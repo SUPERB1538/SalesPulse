@@ -5,6 +5,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 
 import org.flywaydb.core.Flyway;
@@ -21,7 +23,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "AI_PORT=1")
 @EnabledIfEnvironmentVariable(named = "INSUREPULSE_INTEGRATION_TESTS", matches = "true")
 class InfrastructureIntegrationTest {
 
@@ -64,6 +66,21 @@ class InfrastructureIntegrationTest {
         JsonNode document = getJson("/v3/api-docs");
         assertThat(document.path("openapi").asString()).startsWith("3.");
         assertThat(document.path("paths").has("/actuator/health")).isTrue();
+        assertThat(document.path("paths").has("/api/v1/system/health")).isTrue();
+        Files.writeString(Path.of("target", "openapi.json"), document.toString());
+    }
+
+    @Test
+    void unavailableAiDoesNotHideApiReadiness() throws Exception {
+        var request = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/api/v1/system/health"))
+                .timeout(Duration.ofSeconds(14)).GET().build();
+        var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(503);
+        var report = mapper.readTree(response.body());
+        assertThat(report.path("api").path("status").asString()).isEqualTo("UP");
+        assertThat(report.path("ai").path("status").asString()).isEqualTo("UNREACHABLE");
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
     }
 
     private JsonNode getJson(String path) throws IOException, InterruptedException {

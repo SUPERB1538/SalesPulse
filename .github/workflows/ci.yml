@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  java-web:
+    name: Compose, Java and React
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: Backend/Java/insurepulse-api/pom.xml
+      - name: Create disposable development credentials
+        shell: pwsh
+        run: ./Deploy/config/New-LocalEnv.ps1
+      - name: Validate Compose and wait for Java dependencies
+        run: |
+          docker compose config --quiet
+          docker compose up -d --wait --wait-timeout 120 postgres redis
+      - name: Verify Java and export OpenAPI
+        run: |
+          set -a
+          source .env
+          set +a
+          cd Backend/Java/insurepulse-api
+          INSUREPULSE_INTEGRATION_TESTS=true sh ./mvnw -B -ntp verify
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - name: Verify contract, unit tests, TypeScript and production build
+        working-directory: Frontend/insurepulse-web
+        run: |
+          npm install -g pnpm@12.30.1
+          pnpm install --frozen-lockfile
+          pnpm api:check --from-java
+          pnpm verify
+
+  python:
+    name: Python AI and Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+      - name: Check both lockfiles and run offline service tests
+        working-directory: Backend/Python
+        run: |
+          uv python install 3.12
+          for app in insurepulse-ai insurepulse-worker; do
+            uv --directory "$app" sync --locked
+            uv --directory "$app" run --locked pytest -q
+          done
+          uv --directory insurepulse-ai run --locked ruff check src tests ../insurepulse-search ../insurepulse-worker
+          uv --directory insurepulse-ai run --locked ruff format --check src tests ../insurepulse-search ../insurepulse-worker

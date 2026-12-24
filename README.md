@@ -2,7 +2,7 @@
 
 **保脉 InsurePulse** 是面向保险销售团队的实时反馈助手。第一版面向单个部门，销售人员可记录客户反馈、确认 AI 提取的要点，并在权限范围内查询带出处的答案。
 
-**当前进度**　W1 Day 3 已搭建 Spring Boot 后端，接入 PostgreSQL 和 Redis。Day 4、Day 5 分别创建 Python 和前端工程。
+**当前进度**　W1 Day 5 已完成 React 前端、Java API 和 Python AI 的本地联调，并配置 GitHub Actions 基础检查。
 
 ## 启动本地基础设施
 
@@ -21,6 +21,30 @@ docker compose ps
 
 运行 `.\Backend\Java\insurepulse-api\dev.ps1 verify` 可执行真实数据库集成测试并打包。详见[后端运行与测试说明](Docs/development/environment.md#java-后端)。
 
+## 启动 Python AI 和 Worker
+
+在基础服务就绪后运行 `.\Backend\Python\dev.ps1 sync`，再执行 `.\Backend\Python\dev.ps1 verify` 验证测试和检索连接。分别在两个 PowerShell 终端中运行以下命令。
+
+```powershell
+.\Backend\Python\dev.ps1 ai
+```
+
+```powershell
+.\Backend\Python\dev.ps1 worker
+```
+
+查看 [AI 就绪状态](http://127.0.0.1:8000/health/readiness) 或 [API 文档](http://127.0.0.1:8000/docs)。Worker 在后台检查检索依赖，不占用 HTTP 端口。更多说明见 [Python 开发与测试](Docs/development/environment.md#python-ai-与-worker)。
+
+## 启动 React 前端
+
+确保 Java 与 Python AI 服务已经启动。在仓库根目录执行以下命令。
+
+```powershell
+pnpm --dir Frontend/insurepulse-web install --frozen-lockfile
+pnpm --dir Frontend/insurepulse-web dev
+```
+
+进入 [运行概览](http://127.0.0.1:5173/) 查看三端状态、检查耗时和本次会话记录。运行 `pnpm --dir Frontend/insurepulse-web verify` 验证契约、单元测试、类型及构建。详见[三端联调与 CI](Docs/development/environment.md#react-前端与三端联调)。
 
 ## MVP 范围
 
@@ -35,8 +59,10 @@ docker compose ps
 | 目录 | 计划内容 |
 | --- | --- |
 | [Backend/Java/insurepulse-api](Backend/Java/insurepulse-api) | Spring Boot 业务 API |
-| `Backend/Python/` | `insurepulse-ai`，FastAPI 问答服务，以及 `insurepulse-worker`，异步索引任务 |
-| `Frontend/` | `insurepulse-web`，React、TypeScript、Vite 和 Ant Design |
+| [Backend/Python/insurepulse-ai](Backend/Python/insurepulse-ai) | FastAPI 内部服务 |
+| [Backend/Python/insurepulse-worker](Backend/Python/insurepulse-worker) | 后台任务进程 |
+| [Backend/Python/insurepulse-search](Backend/Python/insurepulse-search) | 共用的检索客户端与连接检查 |
+| [Frontend/insurepulse-web](Frontend/insurepulse-web) | React、TypeScript、Vite 和 Ant Design |
 | `Deploy/docker/` | SmartCN 镜像构建文件 |
 | `Deploy/config/` | 本地配置生成及数据库初始化脚本 |
 | `Docs/` | [开发环境与端口](Docs/development/environment.md) · [架构与数据流](Docs/architecture/overview.md) |
@@ -49,5 +75,5 @@ docker compose ps
 - Java 根包为 `com.insurepulse`，子包全小写。Java 和 Python 类、React 组件用 PascalCase，Java 方法和 TypeScript 变量用 camelCase。
 - Python 模块、函数、数据库表和字段用 snake_case。API 路径和容器服务名用 kebab-case，环境变量用大写下划线。
 - `main` 为稳定分支。功能用 `feature/*`，修复用 `fix/*`，发布准备按需使用 `release/*`。提交遵循 Conventional Commits，例如 `docs: describe feedback flow`。
-- CI 选用 GitHub Actions。各工程落地后，在拉取请求和推送至 `main` 时按变更目录运行 Java 验证、Python 测试、前端类型检查与构建，以及 Compose 配置校验。Day 1 尚未启用工作流。
+- [GitHub Actions](.github/workflows/ci.yml) 在面向 `main` 的拉取请求和推送时运行 Compose 校验、Java 集成测试、Python 测试、契约检查及前端构建。
 - 提交前检查暂存差异。只提交脱敏样例，客户资料、真实配置、模型权重和本地运行数据不得入库。
