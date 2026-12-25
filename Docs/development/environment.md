@@ -138,7 +138,7 @@ docker compose stop
 ### 初始化和依赖
 
 - PostgreSQL 只在空数据卷上运行 [初始化脚本](../../Deploy/config/init-postgres.sh)，分别创建应用和 Keycloak 账户及数据库。管理账户 `postgres` 使用 `PG_ADMIN_PASSWORD`。Java 应使用业务账户。
-- Keycloak 等待 PostgreSQL 就绪。当前启用开发模式，使用 `master` 管理入口。业务 Realm、客户端和登录流程留到 W2。
+- Keycloak 等待 PostgreSQL 就绪。当前启用开发模式，使用 `master` 管理入口。运行 `node Deploy/config/setup-keycloak.mjs` 初始化或核对独立的 `insurepulse` 业务域。详见 [W2 身份与登录验收](week-02.md)。
 - Milvus 等待 etcd 和 MinIO 就绪。应用使用的文档桶应与 Milvus 内部存储分开。
 - OpenSearch 使用单节点、本地演示证书和 SmartCN，浏览器会提示证书不受信任。当前镜像缺少可选性能分析组件的配套配置，启动时只在该容器中移除该插件。此配置仅用于本地开发。
 - Vite 读取 `WEB_PORT` 和 `API_PORT`，自动生成本机 API 文档地址。前端不读取后端凭据，模型服务的凭据不传入这七个容器。

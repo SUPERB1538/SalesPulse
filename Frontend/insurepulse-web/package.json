@@ -13,7 +13,8 @@
     "api:generate": "node scripts/generate-api.mjs",
     "api:check": "node scripts/generate-api.mjs --check",
     "verify": "pnpm api:check && pnpm test && pnpm build",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:oidc": "node scripts/oidc-smoke.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.90.0",

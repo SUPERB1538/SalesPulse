@@ -2,7 +2,7 @@
 
 **保脉 InsurePulse** 是面向保险销售团队的实时反馈助手。第一版面向单个部门，销售人员可记录客户反馈、确认 AI 提取的要点，并在权限范围内查询带出处的答案。
 
-**当前进度**　W1 Day 5 已完成 React 前端、Java API 和 Python AI 的本地联调，并配置 GitHub Actions 基础检查。
+**当前进度**　[W2 Day 1](Docs/development/week-02.md) 已配置 Keycloak 业务域、Web 与 API 客户端，并创建四个本地测试账号。Chrome 已验证授权码与 PKCE 登录及退出。React 登录界面、Java 鉴权和业务数据隔离将在本周后续接入。
 
 ## 启动本地基础设施
 
@@ -68,6 +68,10 @@ pnpm --dir Frontend/insurepulse-web dev
 | `Docs/` | [开发环境与端口](Docs/development/environment.md) · [架构与数据流](Docs/architecture/overview.md) |
 
 开发使用 JDK 17、Python 3.12、Node.js 26.15.1、pnpm 12.30.1 和 Docker Compose。先按环境文档核对工具及端口。根目录的 [环境变量模板](.env.example) 仅列出本地开发所需的配置，凭据留空。
+
+## 按周开发
+
+每周使用一个独立的开发对话窗口，同一周的任务在该窗口内继续。开始新一周时，先核对「开发计划」中含 Redis 的最新版时间表、上一周的验收记录与实际 Git 状态。按周目标拆分每日任务，分别记录已验证的行为和待完成事项。
 
 ## 命名与协作
 
