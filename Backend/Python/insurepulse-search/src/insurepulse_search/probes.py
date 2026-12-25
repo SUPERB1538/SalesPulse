@@ -42,7 +42,7 @@ def check_opensearch(settings: SearchSettings) -> bool:
             hosts=[{"host": "127.0.0.1", "port": settings.opensearch_port}],
             http_auth=(
                 "admin",
-                settings.opensearch_initial_admin_password.get_secret_value(),
+                settings.opensearch_admin_password.get_secret_value(),
             ),
             use_ssl=True,
             verify_certs=True,

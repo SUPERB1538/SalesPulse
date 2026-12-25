@@ -96,7 +96,7 @@ docker compose ps
 docker build -f Deploy/docker/SmartCN.Dockerfile -t insurepulse-opensearch:3.10.1-smartcn Deploy/docker
 ```
 
-若还没有根目录 `.env`，先用 PowerShell 执行 `./Deploy/config/New-LocalEnv.ps1`。脚本根据 [.env.example](../../.env.example) 生成独立随机密码，拒绝覆盖已有文件。已有数据卷必须保留原凭据。首次创建的数据库账户不会随模板变更自动重置。不要提交 `.env` 或分享展开后的 Compose 配置。
+若还没有根目录 `.env`，先用 PowerShell 执行 `./Deploy/config/New-LocalEnv.ps1`。脚本根据 [.env.example](../../.env.example) 生成独立随机密码，拒绝覆盖已有文件。OpenSearch 初始化密码必须符合镜像安装要求。已有数据卷完成服务端改密后，在本地 `.env` 设置 `OPENSEARCH_ADMIN_PASSWORD`，重建 OpenSearch 容器并重启 AI 和 Worker。容器复用原数据卷，健康检查和 Python 使用新密码。新建空卷时应先移除该覆盖值。Dashboards 后台仍使用独立的 `kibanaserver`。首次创建的数据库账户不会随模板变更自动重置。不要提交 `.env` 或分享展开后的 Compose 配置。
 
 | 容器 | 本机访问与验证 | 数据位置 |
 | --- | --- | --- |
@@ -106,7 +106,23 @@ docker build -f Deploy/docker/SmartCN.Dockerfile -t insurepulse-opensearch:3.10.
 | `SalesPulse-etcd` | 仅在内部网络使用 `etcd:2379`，供 Milvus 保存元数据 | `salespulse_etcd` |
 | `SalesPulse-minio` | [控制台](http://127.0.0.1:9001)，S3 API 使用 9000，使用 `MINIO_ROOT_USER` 和 `MINIO_ROOT_PASSWORD` | `salespulse_minio` |
 | `SalesPulse-milvus` | `127.0.0.1:19530`，本地管理员为 `root`，密码为 `MILVUS_ROOT_PASSWORD`，可查看[就绪状态](http://127.0.0.1:9091/healthz) | `salespulse_milvus`、etcd 及 MinIO 的 `salespulse-milvus` 桶 |
-| `SalesPulse-opensearch` | [HTTPS 集群状态](https://127.0.0.1:9200/_cluster/health)，账号 `admin`，密码为 `OPENSEARCH_INITIAL_ADMIN_PASSWORD` | `salespulse_opensearch` |
+| `SalesPulse-opensearch` | [HTTPS 集群状态](https://127.0.0.1:9200/_cluster/health)，账号 `admin`，改密后用 `OPENSEARCH_ADMIN_PASSWORD`，首次启动用 `OPENSEARCH_INITIAL_ADMIN_PASSWORD` | `salespulse_opensearch` |
+
+### 本地 admin 连接测试
+
+以下配置适用于已创建测试用户的开发环境。新建空数据卷时使用模板默认值。仅修改 `.env` 不会在 PostgreSQL、Milvus、Keycloak、etcd 或 OpenSearch 的已有数据卷上创建用户或修改密码。不要在共享或生产环境复用本机测试密码。
+
+| 服务 | 本地 admin 的用途与配置 |
+| --- | --- |
+| PostgreSQL | 使用 `PG_TEST_ADMIN_PASSWORD` 连接 `insurepulse`，执行 `SELECT current_user, 1;`。Java 仍使用业务账号。 |
+| Redis | 设置 `REDIS_ADMIN_STATE=on` 和 `REDIS_ADMIN_PASSWORD` 后重建 Redis 容器。以 `admin` 执行 `ACL WHOAMI` 和 `PING`，保留应用原有的默认账号。 |
+| Keycloak | 在 `master` 域登录，管理账号对应 `KC_BOOTSTRAP_ADMIN_USERNAME` 和 `KC_BOOTSTRAP_ADMIN_PASSWORD`。 |
+| MinIO | 控制台和 S3 API 使用 `MINIO_ROOT_USER`、`MINIO_ROOT_PASSWORD`。修改后同步重建 MinIO 和 Milvus。 |
+| Milvus | 使用 `MILVUS_ADMIN_PASSWORD` 列出集合，保留系统账号 `root`。 |
+| etcd | 内部网络使用 `ETCD_HEALTH_USER=admin` 和 `ETCD_ADMIN_PASSWORD`。可执行 `docker compose exec etcd etcdctl get /salespulse-test/probe -w json`。测试用户无权读取 Milvus 元数据。 |
+| OpenSearch | 使用上表的当前管理密码。Dashboards 后台使用独立的服务账号。 |
+
+etcd 开启认证前需预先创建系统用户、Milvus 用户和测试用户并分配权限，分别保存 `ETCD_ROOT_PASSWORD`、`ETCD_MILVUS_PASSWORD` 和 `ETCD_ADMIN_PASSWORD`。启用服务端认证后，将 `ETCD_AUTH_ENABLED` 设为 `true` 让 Milvus 使用自己的用户访问 `by-dev` 前缀。保留原有 etcd 数据卷与对应凭据。
 
 ### 日常操作
 
@@ -204,7 +220,7 @@ docker compose up -d --wait --wait-timeout 180 milvus opensearch
 
 ### 配置与 PyCharm
 
-配置以进程环境变量为先，其次使用根目录 `.env`。默认端口对应 `AI_PORT=8000`、`MILVUS_PORT=19530` 和 `OPENSEARCH_PORT=9200`。本地开发复用 Day 2 的 `MILVUS_ROOT_PASSWORD` 和 `OPENSEARCH_INITIAL_ADMIN_PASSWORD`，分别对应 `root`、`admin`。这些凭据权限较高，仅用于本机开发。连接 OpenSearch 时验证 CA 和主机名。不要把 `.env`、证书或虚拟环境提交到 Git。
+配置以进程环境变量为先，其次使用根目录 `.env`。默认端口对应 `AI_PORT=8000`、`MILVUS_PORT=19530` 和 `OPENSEARCH_PORT=9200`。本地开发复用 Day 2 的 `MILVUS_ROOT_PASSWORD` 和 `OPENSEARCH_ADMIN_PASSWORD`，分别对应 `root`、`admin`。未设置后者时使用 `OPENSEARCH_INITIAL_ADMIN_PASSWORD`。这些凭据权限较高，仅用于本机开发。连接 OpenSearch 时验证 CA 和主机名。不要把 `.env`、证书或虚拟环境提交到 Git。
 
 在 PyCharm 中分别选择下面的现有解释器。以仓库为起点，运行模块时选择对应的应用目录作为工作目录。
 

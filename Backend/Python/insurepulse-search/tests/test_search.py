@@ -10,6 +10,7 @@ from pydantic import ValidationError
 def settings(tmp_path, monkeypatch):
     for field in SearchSettings.model_fields:
         monkeypatch.delenv(field.upper(), raising=False)
+    monkeypatch.delenv("OPENSEARCH_INITIAL_ADMIN_PASSWORD", raising=False)
     (tmp_path / ".env").write_text(
         "MILVUS_ROOT_PASSWORD=example-vector\n"
         "OPENSEARCH_INITIAL_ADMIN_PASSWORD=example-search\n"
@@ -24,9 +25,21 @@ def settings(tmp_path, monkeypatch):
 def test_settings_prioritize_environment_and_hide_secrets(settings):
     assert settings.milvus_port == 19532
     assert settings.milvus_root_password.get_secret_value() == "example-vector"
+    assert settings.opensearch_admin_password.get_secret_value() == "example-search"
     assert "example-vector" not in repr(settings)
     assert "example-search" not in settings.model_dump_json()
     assert "postgres_password" not in settings.model_dump()
+
+
+def test_rotated_password_takes_precedence(settings, tmp_path, monkeypatch):
+    with (tmp_path / ".env").open("a", encoding="utf-8") as env:
+        env.write("OPENSEARCH_ADMIN_PASSWORD=rotated-example\n")
+    rotated = SearchSettings.load(tmp_path)
+    assert rotated.opensearch_admin_password.get_secret_value() == "rotated-example"
+    assert "rotated-example" not in rotated.model_dump_json()
+    monkeypatch.setenv("OPENSEARCH_ADMIN_PASSWORD", "runtime-example")
+    current = SearchSettings.load(tmp_path)
+    assert current.opensearch_admin_password.get_secret_value() == "runtime-example"
 
 
 @pytest.mark.parametrize(

@@ -12,7 +12,7 @@ class SearchSettings(BaseModel):
     milvus_port: int = Field(default=19530, ge=1, le=65535)
     milvus_root_password: SecretStr = Field(min_length=1)
     opensearch_port: int = Field(default=9200, ge=1, le=65535)
-    opensearch_initial_admin_password: SecretStr = Field(min_length=1)
+    opensearch_admin_password: SecretStr = Field(min_length=1)
     opensearch_ca_file: Path
 
     @classmethod
@@ -32,6 +32,9 @@ class SearchSettings(BaseModel):
         for field in cls.model_fields:
             key = field.upper()
             value = os.environ.get(key, local.get(key))
+            if key == "OPENSEARCH_ADMIN_PASSWORD" and not value:
+                initial = "OPENSEARCH_INITIAL_ADMIN_PASSWORD"
+                value = os.environ.get(initial, local.get(initial))
             if value is not None:
                 values[field] = value
         return cls.model_validate(values)

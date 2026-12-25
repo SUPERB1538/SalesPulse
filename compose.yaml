@@ -95,6 +95,9 @@ services:
     container_name: SalesPulse-etcd
     image: quay.io/coreos/etcd:v3.5.25
     networks: [metadata]
+    environment:
+      ETCDCTL_USER: ${ETCD_HEALTH_USER:-}
+      ETCDCTL_PASSWORD: ${ETCD_ADMIN_PASSWORD:-}
     command:
       - etcd
       - --data-dir=/var/lib/etcd
@@ -172,6 +175,7 @@ services:
       discovery.type: single-node
       OPENSEARCH_JAVA_OPTS: -Xms1g -Xmx1g -XX:ActiveProcessorCount=4
       OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_INITIAL_ADMIN_PASSWORD:?Set OPENSEARCH_INITIAL_ADMIN_PASSWORD}
+      OPENSEARCH_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-${OPENSEARCH_INITIAL_ADMIN_PASSWORD}}
     ports:
       - "127.0.0.1:${OPENSEARCH_PORT:-9200}:9200"
     volumes:
@@ -186,7 +190,7 @@ services:
       test:
         - CMD-SHELL
         - |
-          printf 'user = "admin:%s"\n' "$$OPENSEARCH_INITIAL_ADMIN_PASSWORD" |
+          printf 'user = "admin:%s"\n' "$$OPENSEARCH_ADMIN_PASSWORD" |
           curl -kfsS --config - https://127.0.0.1:9200/_cluster/health |
           grep -Eq '"status":"(green|yellow)"'
 
@@ -197,12 +201,18 @@ configs:
       appendonly yes
       appendfsync everysec
       requirepass "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"
+      user admin ${REDIS_ADMIN_STATE:-off} ">${REDIS_ADMIN_PASSWORD:-${REDIS_PASSWORD}}" ~* +@read -@dangerous +ping +select +info +dbsize +client|setname +client|setinfo +acl|whoami
   milvus_config:
     content: |
       common:
         security:
           authorizationEnabled: true
           defaultRootPassword: "${MILVUS_ROOT_PASSWORD:?Set MILVUS_ROOT_PASSWORD}"
+      etcd:
+        auth:
+          enabled: ${ETCD_AUTH_ENABLED:-false}
+          userName: milvus
+          password: "${ETCD_MILVUS_PASSWORD:-}"
       minio:
         bucketName: salespulse-milvus
       log:
