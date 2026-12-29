@@ -141,7 +141,7 @@ docker compose stop
 - Keycloak 等待 PostgreSQL 就绪。当前启用开发模式，使用 `master` 管理入口。运行 `node Deploy/config/setup-keycloak.mjs` 初始化或核对独立的 `insurepulse` 业务域。详见 [W2 身份与登录验收](week-02.md)。
 - Milvus 等待 etcd 和 MinIO 就绪。应用使用的文档桶应与 Milvus 内部存储分开。
 - OpenSearch 使用单节点、本地演示证书和 SmartCN，浏览器会提示证书不受信任。当前镜像缺少可选性能分析组件的配套配置，启动时只在该容器中移除该插件。此配置仅用于本地开发。
-- Vite 读取 `WEB_PORT` 和 `API_PORT`，自动生成本机 API 文档地址。前端不读取后端凭据，模型服务的凭据不传入这七个容器。
+- Vite 使用 `WEB_PORT`、`API_PORT`、`KEYCLOAK_PORT` 和 `KEYCLOAK_REALM` 设置本机地址和登录域。前端不读取后端凭据，模型服务的凭据不传入这七个容器。
 
 ## Java 后端
 
@@ -178,7 +178,7 @@ docker compose up -d --wait postgres redis
 
 ### 数据库约定
 
-Flyway 在业务库中管理 `insurepulse` schema 和 `flyway_schema_history`。首次迁移限定 schema 访问权限，不创建业务表。后续迁移放在 [db/migration](../../Backend/Java/insurepulse-api/src/main/resources/db/migration)，[V2](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V2__organization_and_accounts.sql) 已创建组织与账户模型，使用 PostgreSQL 的 `btree_gist` 扩展约束有效期。后续从 `V3__描述.sql` 开始递增，保留已执行脚本。演示账户通过 [W2 Day 3 本地初始化](week-02.md) 写入。Keycloak 使用独立数据库。
+Flyway 在业务库中管理 `insurepulse` schema 和 `flyway_schema_history`。首次迁移限定 schema 访问权限，不创建业务表。后续迁移放在 [db/migration](../../Backend/Java/insurepulse-api/src/main/resources/db/migration)，[V2](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V2__organization_and_accounts.sql) 已创建组织与账户模型，使用 PostgreSQL 的 `btree_gist` 扩展约束有效期。[V3](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V3__record_access.sql) 强制执行示例记录的行级安全策略。后续迁移从 V4 递增，保留已执行脚本。演示账户和记录通过 [W2 本地初始化](week-02.md) 写入。Keycloak 使用独立数据库。
 
 [Spring Boot 4.2 的 jOOQ 集成](https://docs.spring.io/spring-boot/reference/data/sql.html#data.sql.jooq) 要求 Java 21。为保留 JDK 17，项目使用 jOOQ 3.19.40，通过 `TransactionAwareDataSourceProxy` 与 Spring JDBC 共享事务。业务代码注入 `DSLContext`，在服务层使用 Spring 的 `@Transactional`。
 
@@ -231,7 +231,7 @@ docker compose up -d --wait --wait-timeout 180 milvus opensearch
 
 ## React 前端与三端联调
 
-[insurepulse-web](../../Frontend/insurepulse-web) 使用 React 19、TypeScript 5、Vite、Ant Design 5、React Router 和 TanStack Query。当前提供开发环境的运行概览和检查记录，尚未接入登录及销售业务。使用本机的 Node.js 26.15.1、pnpm 12.30.1 和仓库中的锁文件。
+[insurepulse-web](../../Frontend/insurepulse-web) 使用 React 19、TypeScript 5、Vite、Ant Design 5、React Router 和 TanStack Query。工作台接入 Keycloak 登录，显示业务账户和授权范围内的示例记录，见 [W2 验收说明](week-02.md)。使用本机的 Node.js 26.15.1、pnpm 12.30.1 和仓库中的锁文件。
 
 ### 本地启动
 
@@ -249,9 +249,9 @@ pnpm --dir Frontend/insurepulse-web install --frozen-lockfile
 | --- | --- | --- |
 | Python AI | `.\Backend\Python\dev.ps1 ai` | [AI 就绪](http://127.0.0.1:8000/health/readiness) |
 | Java API | `.\Backend\Java\insurepulse-api\dev.ps1 run` | [聚合检查](http://127.0.0.1:8080/api/v1/system/health) |
-| React | `pnpm --dir Frontend/insurepulse-web dev` | [运行概览](http://127.0.0.1:5173/) |
+| React | `pnpm --dir Frontend/insurepulse-web dev` | [工作台](http://127.0.0.1:5173/) · [运行概览](http://127.0.0.1:5173/monitor) |
 
-页面默认在前台每 30 秒刷新，可以暂停或手动检查。点击服务卡片可查看检查范围和路径。[检查记录](http://127.0.0.1:5173/history) 只保留当前页面的最近 60 次结果，重新加载后清空。使用默认端口时，在第四个终端执行 `pnpm --dir Frontend/insurepulse-web smoke`，可用本机 Chrome 验证真实连接、刷新、详情、历史页、异常展示和不同屏幕宽度。调整前端端口后要同步给测试进程设置 `WEB_PORT`。
+运行概览默认在前台每 30 秒刷新，可以暂停或手动检查。点击服务卡片可查看检查范围和路径。[检查记录](http://127.0.0.1:5173/history) 只保留当前页面的最近 60 次结果，重新加载后清空。使用默认端口时，在第四个终端执行 `pnpm --dir Frontend/insurepulse-web smoke`，可用本机 Chrome 验证真实连接、刷新、详情、历史页、异常展示和不同屏幕宽度。调整前端端口后要同步给测试进程设置 `WEB_PORT`。
 
 ### 健康检查与 API 契约
 

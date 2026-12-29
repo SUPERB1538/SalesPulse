@@ -2,7 +2,7 @@
 
 **保脉 InsurePulse** 是面向保险销售团队的实时反馈助手。第一版面向单个部门，销售人员可记录客户反馈、确认 AI 提取的要点，并在权限范围内查询带出处的答案。
 
-**当前进度**　[W2 Day 3](Docs/development/week-02.md) 已将四个 Keycloak 身份关联到 PostgreSQL 业务账户。`GET /api/v1/auth/me` 返回当前组织、团队、直属主管、角色及数据范围。首次准备演示账户时运行 `./Backend/Java/insurepulse-api/dev.ps1 run -SeedAccounts`。
+**当前进度**　[W2 身份与权限](Docs/development/week-02.md) 已完成。四个 Keycloak 账号可在 React 工作台登录，查看团队、角色及按权限过滤的模拟跟进记录。首次准备或从 Day 3 升级演示数据时运行 `./Backend/Java/insurepulse-api/dev.ps1 run -SeedAccounts`。
 
 ## 启动本地基础设施
 
@@ -37,14 +37,14 @@ docker compose ps
 
 ## 启动 React 前端
 
-确保 Java 与 Python AI 服务已经启动。在仓库根目录执行以下命令。
+工作台需要 Java API 和 Keycloak，完整服务监控还需要 Python AI。在仓库根目录执行以下命令。
 
 ```powershell
 pnpm --dir Frontend/insurepulse-web install --frozen-lockfile
 pnpm --dir Frontend/insurepulse-web dev
 ```
 
-进入 [运行概览](http://127.0.0.1:5173/) 查看三端状态、检查耗时和本次会话记录。运行 `pnpm --dir Frontend/insurepulse-web verify` 验证契约、单元测试、类型及构建。详见[三端联调与 CI](Docs/development/environment.md#react-前端与三端联调)。
+打开[工作台](http://127.0.0.1:5173/)使用企业账号登录。进入[服务监控](http://127.0.0.1:5173/monitor)查看三端状态和本次会话记录。运行 `pnpm --dir Frontend/insurepulse-web verify` 验证契约、单元测试、类型及构建。详见[三端联调与 CI](Docs/development/environment.md#react-前端与三端联调)。
 
 ## MVP 范围
 

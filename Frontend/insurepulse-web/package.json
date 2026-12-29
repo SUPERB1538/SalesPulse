@@ -16,11 +16,13 @@
     "smoke": "node scripts/smoke.mjs",
     "smoke:oidc": "node scripts/oidc-smoke.mjs",
     "smoke:identity": "node scripts/oidc-smoke.mjs --api",
-    "smoke:accounts": "node scripts/oidc-smoke.mjs --api --accounts"
+    "smoke:accounts": "node scripts/oidc-smoke.mjs --api --accounts",
+    "smoke:workspace": "node scripts/workspace-smoke.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.90.0",
     "antd": "^5.29.0",
+    "keycloak-js": "^26.2.5",
     "lucide-react": "^0.577.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -32,9 +34,9 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.0.0",
     "openapi-typescript": "^7.10.0",
+    "playwright-core": "^1.58.0",
     "typescript": "~5.9.3",
     "vite": "^8.0.0",
-    "vitest": "^4.1.0",
-    "playwright-core": "^1.58.0"
+    "vitest": "^4.1.0"
   }
 }

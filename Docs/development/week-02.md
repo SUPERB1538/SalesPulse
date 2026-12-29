@@ -8,7 +8,7 @@
 | Day 2 · 已完成 | Spring Security 资源服务器 | 校验签名、签发者、受众和有效期，覆盖缺失、过期和错误受众令牌，保留健康检查 |
 | Day 3 · 已完成 | PostgreSQL 组织、部门、团队、账户、管理关系及角色 | Flyway 迁移、外键、复合唯一及检查约束，按签发者和主体关联四个身份，分开建模角色与数据范围 |
 | Day 4 · 已完成 | A0/A1、对象 ACL、RLS 和权限缓存设计 | 请求按事务设置身份，无身份默认拒绝，直接查询和 API 均不可越权。明确 Redis 权限键、版本、过期与失效机制 |
-| Day 5 | React 主界面、登录、退出和当前账户范围 | 四个账号逐一验收，验证两名销售互不可见、主管仅看直属团队、系统管理员默认无客户明细 |
+| Day 5 · 已完成 | React 主界面、登录、退出和当前账户范围 | 四个账号逐一验收，验证两名销售互不可见、主管仅看直属团队、系统管理员默认无客户明细 |
 
 ## Day 1 复现
 
@@ -146,3 +146,44 @@ W2 每次查询直接通过 PostgreSQL 判权。下列约定供后续检索缓�
 | 过期 | 最长 60 秒，取与下一次授权生效或失效时间的较小值。已到期或边界不明时跳过缓存 |
 | 失效 | 接入缓存前增加租户策略版本。账户状态、管理链、角色动作、范围和 ACL 变更与版本递增同事务提交。读时从数据库获取当前版本，旧键按 TTL 回收 |
 | 回源 | 未命中、Redis 故障或版本不一致时从 PostgreSQL 重算。缓存只缩小候选范围，返回前仍由 RLS 复核。数据库无法判权时拒绝返回明细 |
+
+## Day 5 工作台与整周验收
+
+本机使用 [工作台](http://127.0.0.1:5173/) 和 [服务监控](http://127.0.0.1:5173/monitor)。工作台需要 PostgreSQL、Redis、Keycloak、Java 和 React。Python AI 只在完整的三端监控验收中使用。使用 Day 1 的本地环境，所有命令从仓库根目录执行。
+
+1. 先让 Web 端口保持空闲。在终端一启动依赖，验证 Java 并启动 API。第一次准备 W2 数据或从 Day 3 升级时使用 `-SeedAccounts`，之后可用普通 `run`。
+
+```powershell
+docker compose up -d --wait --wait-timeout 180 postgres redis keycloak
+.\Backend\Java\insurepulse-api\dev.ps1 verify
+.\Backend\Java\insurepulse-api\dev.ps1 run -SeedAccounts
+```
+
+2. 在终端二检查前端与接口。先跑 `smoke:accounts`，它需要占用 Web 端口接收临时回调。完成后再启动 Vite。
+
+```powershell
+pnpm --dir Frontend/insurepulse-web install --frozen-lockfile
+pnpm --dir Frontend/insurepulse-web api:check --from-java
+pnpm --dir Frontend/insurepulse-web verify
+pnpm --dir Frontend/insurepulse-web smoke:accounts
+pnpm --dir Frontend/insurepulse-web dev
+```
+
+3. 终端三运行真实 React 验收。手动体验时打开工作台，点击「使用企业账号登录」，在 Keycloak 页面输入 Day 1 测试账号和对应密码。使用右上角「退出登录」切换账户。
+
+```powershell
+pnpm --dir Frontend/insurepulse-web smoke:workspace
+```
+
+| 账户 | 工作台数据范围 | 可打开的模拟跟进 |
+| --- | --- | --- |
+| sales-a | A0 本人 | 家庭保障需求回访 |
+| sales-b | A0 本人 | 续保资料确认 |
+| lead-c | A1 本人及直属团队 | 两条均可见 |
+| admin-d | 无客户明细权限 | 空列表 |
+
+浏览器通过 Keycloak 适配器完成授权码和 PKCE S256 流程。令牌只保存在内存中，刷新时用会话标记触发 SSO 检查。业务接口同源访问，工作台前台每 30 秒刷新，点击记录时重新请求明细。收到 403 时隐藏旧账户与记录。退出会发起 Keycloak 注销并通知同源标签页。接口按请求重新核对权限，界面已显示的信息在下次刷新时更新。
+
+浏览器自动化覆盖真实四账号切换、详情、窄屏布局、刷新恢复、跨标签页退出，以及模拟 403 后旧数据清除与恢复。企业业务账户、授权及演示记录都在 PostgreSQL 中，正式客户反馈的录入、修订和索引按计划在 W4 实施。
+
+下一周使用新的开发窗口，先核对「开发计划」含 Redis 的时间表、本文件和 Git 分支。W3 交付重点为部门知识库、文档版本、文档 ACL 和双索引入库。

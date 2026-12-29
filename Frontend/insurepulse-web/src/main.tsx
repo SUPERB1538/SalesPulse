@@ -14,6 +14,8 @@ import {
   type Probe, type Service, type Snapshot,
 } from './health'
 import './style.css'
+import { initialize } from './session'
+import { Login, Workspace } from './Workspace'
 
 const catalog = {
   web: { title: '前端应用', stack: 'React · Vite', icon: Monitor, path: '/health.json',
@@ -118,11 +120,11 @@ function Dashboard() {
     <header><div className="shell bar">
       <Link className="brand" to="/"><img src="/pulse.svg" alt="" width="36" height="36"/>保脉 <span>InsurePulse</span></Link>
       <nav>
-        <NavLink to="/" end><Activity/>服务监控</NavLink>
+        <NavLink to="/monitor" end><Activity/>服务监控</NavLink>
         <NavLink to="/history"><History/>检查记录</NavLink>
       </nav>
       <div className="tools">
-        <span><Laptop/>本地开发</span>
+        <Link to="/"><Laptop/>工作台</Link>
         <a href={apiDocs} target="_blank" rel="noreferrer"><BookOpen/>API 文档<ArrowUpRight size={14}/></a>
       </div>
     </div></header>
@@ -170,9 +172,16 @@ function Dashboard() {
   </>
 }
 
+function App({ state }: { state: 'guest' | 'active' | 'error' }) {
+  const { pathname } = useLocation()
+  if (pathname === '/monitor' || pathname === '/history') return <Dashboard/>
+  return state === 'active' ? <Workspace/> : <Login failed={state === 'error'}/>
+}
+
 const client = new QueryClient()
+const state = await initialize().then(ok => ok ? 'active' as const : 'guest' as const, () => 'error' as const)
 createRoot(document.getElementById('root')!).render(
   <ConfigProvider theme={{token: {colorPrimary: '#5c49de', borderRadius: 9, controlHeight: 39, fontFamily: 'inherit'}}}>
-    <QueryClientProvider client={client}><BrowserRouter><Dashboard/></BrowserRouter></QueryClientProvider>
+    <QueryClientProvider client={client}><BrowserRouter><App state={state}/></BrowserRouter></QueryClientProvider>
   </ConfigProvider>
 )

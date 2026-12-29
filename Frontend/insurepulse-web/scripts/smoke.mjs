@@ -15,7 +15,7 @@ try {
   })
   const endpoint = '/api/v1/system/health'
   const response = page.waitForResponse(res => res.url() === baseURL + endpoint)
-  await page.goto('/')
+  await page.goto('/monitor')
   const live = await response
   assert.equal(live.status(), 200)
   const report = await live.json()
