@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('sync', 'ai', 'worker', 'check', 'test', 'verify')]
+    [ValidateSet('sync', 'ai', 'worker', 'ingest-once', 'check', 'test', 'verify')]
     [string]$Action
 )
 
@@ -33,7 +33,7 @@ if ($Action -eq 'sync') {
     }
 }
 
-if ($Action -ne 'test' -and -not $env:OPENSEARCH_CA_FILE -and
+if ($Action -notin 'test', 'worker', 'ingest-once' -and -not $env:OPENSEARCH_CA_FILE -and
     ($Action -eq 'sync' -or -not (Test-Path -LiteralPath $cert))) {
     Export-LocalSearchCertificate
 }
@@ -46,6 +46,7 @@ if ($Action -in 'test', 'verify') {
 
 switch ($Action) {
     'ai' { Invoke-ProjectUv 'insurepulse-ai' @('run', '--locked', 'insurepulse-ai') }
+    'ingest-once' { Invoke-ProjectUv 'insurepulse-worker' @('run', '--locked', 'insurepulse-worker', '--ingest-once') }
     'worker' { Invoke-ProjectUv 'insurepulse-worker' @('run', '--locked', 'insurepulse-worker') }
     { $_ -in 'check', 'verify' } {
         Invoke-ProjectUv 'insurepulse-worker' @('run', '--locked', 'insurepulse-worker', '--once')

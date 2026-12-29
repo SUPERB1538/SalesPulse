@@ -41,7 +41,7 @@ public class AccountService {
     }
 
     // Both settings expire at commit or rollback, before Hikari reuses the connection.
-    static void bind(DSLContext sql, UUID tenantId, UUID accountId) {
+    public static void bind(DSLContext sql, UUID tenantId, UUID accountId) {
         sql.fetchOne("""
                 SELECT set_config('insurepulse.tenant_id', ?, true),
                        set_config('insurepulse.account_id', ?, true)

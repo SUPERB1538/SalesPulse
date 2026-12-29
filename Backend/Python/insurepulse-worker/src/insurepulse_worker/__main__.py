@@ -1,10 +1,13 @@
 import argparse
 import logging
 import signal
-from threading import Event
+from threading import Event, Thread
 
+import requests
 from insurepulse_search.probes import check_search
 from insurepulse_search.settings import SearchSettings
+
+from .ingest import IngestClient
 
 logger = logging.getLogger("insurepulse.worker")
 
@@ -20,7 +23,6 @@ def run(settings: SearchSettings, stop: Event, *, once: bool) -> int:
         )
         if once:
             return 0 if status.ready else 1
-        # Java task leasing and version checks will precede any indexing work.
         stop.wait(30 if status.ready else 5)
     return 0
 
@@ -30,12 +32,38 @@ def main() -> None:
     parser.add_argument(
         "--once", action="store_true", help="Check dependencies once and exit"
     )
+    parser.add_argument(
+        "--ingest-once", action="store_true", help="Poll Java once for a scanned file"
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     stop = Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
-    raise SystemExit(run(SearchSettings.load(), stop, once=args.once))
+    if args.once:
+        raise SystemExit(run(SearchSettings.load(), stop, once=True))
+    client = IngestClient.load()
+    if not args.ingest_once:
+        Thread(
+            target=run,
+            args=(SearchSettings.load(), stop),
+            kwargs={"once": False},
+            daemon=True,
+        ).start()
+    while not stop.is_set():
+        try:
+            worked = client.process_one()
+        except (requests.RequestException, RuntimeError, KeyError, OSError) as exc:
+            logger.warning("Ingest unavailable (%s)", type(exc).__name__)
+            if args.ingest_once:
+                raise SystemExit(1)
+            stop.wait(10)
+            continue
+        if args.ingest_once:
+            logger.info("claimed=%s", worked)
+            return
+        if not worked:
+            stop.wait(3)
 
 
 if __name__ == "__main__":

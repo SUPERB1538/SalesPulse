@@ -5,7 +5,7 @@
 | 进度 | 工作 | 验收 |
 | --- | --- | --- |
 | Day 1 已完成 | Java 受控上传、MinIO 隔离区、PostgreSQL 不可变版本、文档 ACL、列表 API | 两版原文可分别读回，重复请求不新增版本，未授权账户不可见 |
-| Day 2 | 接入扫描和受控任务领取，Python 解析 PDF、DOCX、TXT | 扫描失败不得解析，保留页码、段落、来源和版本 |
+| Day 2 已完成 | 接入扫描和受控任务领取，Python 解析 PDF、DOCX、TXT | 扫描失败不得解析，保留页码、段落、来源和版本 |
 | Day 3 | 分块、继承权限，BGE-M3 生成 1024 维向量，写入 Milvus HNSW | 语义召回可定位原文 |
 | Day 4 | OpenSearch BM25 + SmartCN，双索引完成确认、复核发布和版本切换 | 同一来源、版本和块 ID，过期、撤回、未授权结果不可用 |
 | Day 5 | React 上传与列表、获准原件下载、双路检索验收 | 登录上传一份脱敏说明书，两侧均可召回，越权或旧版本不可见 |
@@ -57,4 +57,64 @@ Java 集成测试用临时租户读回两版原件，事务回滚后检查对象
 - [V4 迁移](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V4__department_documents.sql) 通过租户复合外键、连续版本约束和强制 RLS 保护文档、版本和待处理任务。原始文件名只存于数据库，对象键由服务端生成。返回值不含桶、对象键、直链或凭据。
 - Java 默认使用本机 MinIO S3 端口和 Compose 凭据，首次上传创建独立的 `insurepulse-quarantine` 桶。可用 `MINIO_ENDPOINT`、`MINIO_DOCUMENT_BUCKET`、`MINIO_ACCESS_KEY`、`MINIO_SECRET_KEY` 覆盖。独立环境使用仅可访问专用桶的凭据，预建私有桶。不要复用 Milvus 的桶。
 - 存储故障返回 503，业务事务回滚。确认回滚时补偿删除本次对象，提交结果未知或删除失败时记录对象键供核对。进程异常退出仍需对账。当前通过独立对象键及只增版本保存历史，尚未部署桶级对象锁。
-- 所有新版本进入 `PENDING_SCAN`。格式初检不能代替病毒扫描。当前只提供元数据查询，未开放隔离原件下载、解析、发布或检索。后续扫描通过后仍需按版本核对生效期、复核和发布状态，不能直接用最新上传版本作为问答证据。
+- 所有新版本先进入 `PENDING_SCAN`。格式初检不能代替病毒扫描。后续扫描通过后仍需按版本核对生效期、复核和发布状态，不能直接用最新上传版本作为问答证据。
+
+## Day 2 扫描、任务领取与解析
+
+### 本地运行
+
+先完成 Day 1 环境初始化。七项 Compose 服务保持不变。额外的本机扫描器仅在处理文档时需要，Java 通过 [ClamAV INSTREAM](https://docs.clamav.net/manual/Usage/ClamdProtocol.html) 在回环地址提交字节流。扫描器默认端口为 3310，可用 `CLAMD_PORT` 覆盖。不要将该端口对外开放。
+
+新环境的 `New-LocalEnv.ps1` 会为 Java 和 Worker 生成共用的 `INGEST_WORKER_PASSWORD`。从 Day 1 升级时，若根目录 `.env` 尚无此项，在仓库根目录用 PowerShell 7 执行一次。已有凭据时保留原值。此凭据不得进入前端或版本库。
+
+```powershell
+if (-not (Select-String -Quiet -LiteralPath .env -Pattern '^INGEST_WORKER_PASSWORD=')) {
+    $token = [Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+    [IO.File]::AppendAllText((Resolve-Path .env), "`nINGEST_WORKER_PASSWORD=$token`n")
+}
+.\Backend\Python\dev.ps1 sync
+```
+
+已有本机 clamd 时直接使用。也可在单独终端运行 [ClamAV 官方镜像](https://docs.clamav.net/manual/Installing/Docker.html)，等待扫描器就绪。以下各命令分别占用一个终端，Ctrl+C 停止。生产部署需要单独管理病毒库更新、最小权限及解析进程隔离。
+
+```powershell
+docker run --rm --name SalesPulse-scan -p 127.0.0.1:3310:3310 clamav/clamav:stable
+```
+
+```powershell
+.\Backend\Java\insurepulse-api\dev.ps1 run
+```
+
+```powershell
+.\Backend\Python\dev.ps1 worker
+```
+
+单次轮询可使用 `dev.ps1 ingest-once`。保留 5173 端口给 Chrome 回调，另开终端执行以下命令。端到端验收需要本机四个账号、Java、Worker、扫描器及 W3 存储服务。脚本生成合成 PDF、DOCX、TXT，经身份验证上传，核对各自 SHA-256 和最终状态。演示文件保留在本机库中，重复上传使用内容哈希构造的幂等键。
+
+```powershell
+.\Backend\Java\insurepulse-api\dev.ps1 verify
+.\Backend\Python\dev.ps1 verify
+pnpm --dir Frontend/insurepulse-web api:check --from-java
+pnpm --dir Frontend/insurepulse-web verify
+pnpm --dir Frontend/insurepulse-web smoke:ingest
+```
+
+### 授权和状态
+
+- [V5 迁移](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V5__document_ingest_leases.sql) 保留原有任务。Java 是唯一写入业务库的服务。内部接口用 `X-Worker-Key` 认证，密钥缺失或不足 32 字节时拒绝请求。普通用户令牌不能调用。Worker 不接收对象桶、对象路径或数据库连接信息。
+- `POST /internal/v1/ingest/claim` 用行锁和 `SKIP LOCKED` 领取单个任务。Java 绑定上传者，检查部门、当前上传授权、文档 ACL 和版本，读取 MinIO 并复核字节数和 SHA-256。扫描通过后再次检查授权及版本，返回二进制原件、租约、来源 ID、版本、类型和哈希。
+- `POST /internal/v1/ingest/{lease}/result` 只接受当前租约。Java 再次核对权限和版本。提交成功后清除租约，过期、重复或已撤权的回报返回 409。两阶段租约分别为 2 分钟。超时回收后重新扫描，连续五次租约未完成后转入 FAILED。
+- 原件、扫描和网络操作均在数据库事务外执行。存储或扫描服务故障时任务回到 PENDING_SCAN，30 秒后重试。检测命中或完整性不符转入 REJECTED，原件留在隔离桶，不交付给解析进程。旧版本转入 SUPERSEDED，上传授权失效转入 ACCESS_REVOKED。
+- 正常流程为 `PENDING_SCAN → SCANNING → PARSING → PARSED`。结果与租户、文档和版本绑定，按顺序存入 `document_ingest.parts`。普通文档接口仅返回状态和元数据。PARSED 仅代表解析成功，发布和索引仍需后续步骤。
+
+### 解析结果
+
+[Python 解析器](../../Backend/Python/insurepulse-worker/src/insurepulse_worker/parser.py) 在独立子进程中运行。原件经标准输入传递，子进程环境只保留必要的系统变量。超时 45 秒，最多 500 页 PDF、4,000 段和 100 万 UTF-16 代码单元。Linux 另设地址空间上限。此开发配置仍共享本机文件系统，不能替代生产沙箱。
+
+| 格式 | 保留信息 | 限制 |
+| --- | --- | --- |
+| PDF | 物理页码从 1 开始，按提取文本行顺序编号 | 加密、空白页或仅图片页进入 NEEDS_REVIEW，暂未接 OCR |
+| DOCX | 正文段落、标题和表格行，单元格以制表符分隔 | 无稳定物理页码，page 为空。拒绝宏、DTD 和实体声明 |
+| TXT | UTF-8 文本，支持 BOM，按非空行编号 | 无物理页码，page 为空 |
+
+空内容或超出文本上限进入 NEEDS_REVIEW，损坏或无法读取的文档进入 PARSE_FAILED。两者均不保留部分提取结果。后续分块需沿用来源版本和页段定位，重新确认可见范围。

@@ -124,8 +124,8 @@ public class KnowledgeService {
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, tenant, document, number, actor, key, content.filename(), content.mediaType(),
                     content.bytes().length, content.sha256(), location.bucket(), location.key());
-            sql.execute("INSERT INTO document_ingest (tenant_id, document_id, version_no) VALUES (?, ?, ?)",
-                    tenant, document, number);
+            sql.execute("INSERT INTO document_ingest (tenant_id, document_id, version_no, uploaded_by) VALUES (?, ?, ?, ?)",
+                    tenant, document, number, actor);
         } catch (DataAccessException e) {
             if ("23505".equals(e.sqlState())) throw new ResponseStatusException(HttpStatus.CONFLICT);
             if ("42501".equals(e.sqlState())) throw hidden();

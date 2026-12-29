@@ -1,12 +1,16 @@
 package com.insurepulse.config;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -22,6 +26,26 @@ import org.springframework.util.StringUtils;
 
 @Configuration
 public class SecurityConfiguration {
+    @Bean
+    @Order(1)
+    SecurityFilterChain ingestSecurity(HttpSecurity http,
+            @Value("${INGEST_WORKER_PASSWORD:}") String secret) throws Exception {
+        byte[] expected = secret.getBytes(StandardCharsets.UTF_8);
+        return http.securityMatcher("/internal/v1/ingest/**")
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.POST, "/internal/v1/ingest/claim",
+                                "/internal/v1/ingest/{lease}/result")
+                        .access((authentication, context) -> {
+                            String value = context.getRequest().getHeader("X-Worker-Key");
+                            return new AuthorizationDecision(expected.length >= 32 && value != null
+                                    && MessageDigest.isEqual(expected, value.getBytes(StandardCharsets.UTF_8)));
+                        })
+                        .anyRequest().denyAll())
+                .build();
+    }
+
     @Bean
     SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
         // Bearer credentials are supplied explicitly. No cookies or login sessions.

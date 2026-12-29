@@ -119,6 +119,17 @@ class IdentityIntegrationTest {
         assertThat(request("/api/v1/restricted", sign(claims(), signer)).statusCode()).isEqualTo(403);
     }
 
+    @Test
+    void userJwtDoesNotAuthorizeInternalIngest() throws Exception {
+        for (String path : new String[]{"claim", "00000000-0000-0000-0000-000000000000/result"}) {
+            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/internal/v1/ingest/" + path))
+                    .header("Authorization", "Bearer " + sign(claims(), signer))
+                    .header("X-Worker-Key", "wrong")
+                    .POST(HttpRequest.BodyPublishers.noBody()).build();
+            assertThat(client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(403);
+        }
+    }
+
     private JWTClaimsSet.Builder claims() {
         return new JWTClaimsSet.Builder().issuer(issuer).subject("user-a").audience("insurepulse-api")
                 .claim("typ", "Bearer").claim("preferred_username", "sales-a")

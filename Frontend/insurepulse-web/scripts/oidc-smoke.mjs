@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
@@ -120,18 +121,43 @@ async function checkRecords(username, token) {
   console.log(username + ': ' + expected.length + ' visible records, direct detail access checked.')
 }
 
+async function checkIngest(documents, request) {
+  const samples = JSON.parse(execFileSync('uv', [
+    '--directory', '../../Backend/Python/insurepulse-worker', 'run', '--locked', 'python',
+    'tests/ingest_samples.py',
+  ], { encoding: 'utf8' }))
+  for (const [ext, data] of Object.entries(samples)) {
+    const source = Buffer.from(data, 'base64')
+    const hash = createHash('sha256').update(source).digest('hex')
+    const response = await request(documents, 'w3-demo-' + ext + '-' + hash, source, 'demo.' + ext)
+    assert.equal(response.status, 201)
+    const file = await response.json()
+    assert.equal(file.sha256, hash)
+    const deadline = Date.now() + 60000
+    let state = file.state
+    while (['PENDING_SCAN', 'SCANNING', 'PARSING'].includes(state) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      const history = await request(documents + '/' + file.documentId + '/versions')
+      assert.equal(history.status, 200)
+      state = (await history.json())[0].state
+    }
+    assert.equal(state, 'PARSED', ext + ': check the local scanner and worker')
+    console.log(ext + ': scanned, parsed and stored via Java.')
+  }
+}
+
 let sampleDocument
 async function checkLibrary(username, token) {
   const root = api + '/api/v1/knowledge-bases'
   const base = '517c09a8-b100-40a0-b003-000000000001'
   const documents = '/' + base + '/documents'
-  const request = (path, key, text) => {
+  const request = (path, key, text, name = 'sample.txt') => {
     const headers = { Authorization: 'Bearer ' + token }
     let body
     if (key) {
       headers['Idempotency-Key'] = key
       body = new FormData()
-      body.set('file', new Blob([text], { type: 'text/plain' }), 'sample.txt')
+      body.set('file', new Blob([text]), name)
     }
     return fetch(root + path, {
       headers, body, method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(20000),
@@ -156,10 +182,11 @@ async function checkLibrary(username, token) {
     const created = await first.json()
     assert.equal(created.version, 1)
     assert.equal(created.sha256, createHash('sha256').update(content).digest('hex'))
-    assert.equal(created.state, 'PENDING_SCAN')
+    assert.ok(['PENDING_SCAN', 'SCANNING', 'PARSING', 'PARSED', 'SUPERSEDED'].includes(created.state))
     assert.ok(!('objectKey' in created || 'bucket' in created))
     sampleDocument = created.documentId
-    assert.deepEqual(await retry.json(), created)
+    const immutable = ({ state, ...fields }) => fields
+    assert.deepEqual(immutable(await retry.json()), immutable(created))
     assert.equal((await request(documents, 'w3-invalid', '\u0000')).status, 415)
     assert.equal((await request(documents, 'w3-empty', '')).status, 400)
     assert.equal((await request(documents, 'w3-demo-create', 'Changed')).status, 409)
@@ -172,8 +199,9 @@ async function checkLibrary(username, token) {
     }
     const history = await (await request(versions)).json()
     assert.deepEqual(history.map(row => row.version), [2, 1])
-    assert.deepEqual(history[1], created)
-    assert.deepEqual(await (await request(versions + '?before=2')).json(), [created])
+    assert.deepEqual(immutable(history[1]), immutable(created))
+    assert.deepEqual((await (await request(versions + '?before=2')).json()).map(immutable), [immutable(created)])
+    if (process.argv.includes('--ingest')) await checkIngest(documents, request)
     assert.ok((await (await request(documents)).json()).some(row =>
       row.documentId === sampleDocument && row.version === 2))
   } else {

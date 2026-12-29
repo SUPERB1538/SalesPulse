@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream;
 import java.util.UUID;
 
 import io.minio.BucketExistsArgs;
+import io.minio.GetObjectArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
@@ -32,6 +33,15 @@ class QuarantineStorage {
         client = access.isBlank() || secret.isBlank() ? null
                 : MinioClient.builder().endpoint(endpoint).credentials(access, secret).build();
         if (client != null) client.setTimeout(3000, 15000, 15000);
+    }
+
+    byte[] read(IngestQueue.Source source) throws Exception {
+        if (client == null || !bucket.equals(source.bucket())) {
+            throw new IllegalStateException("Quarantine storage unavailable");
+        }
+        try (var stream = client.getObject(GetObjectArgs.builder().bucket(bucket).object(source.key()).build())) {
+            return stream.readNBytes(Math.toIntExact(source.size()) + 1);
+        }
     }
 
     record Location(String bucket, String key) {}

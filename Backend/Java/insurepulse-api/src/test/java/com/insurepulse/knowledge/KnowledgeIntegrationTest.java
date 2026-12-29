@@ -92,6 +92,76 @@ class KnowledgeIntegrationTest {
                         e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
     }
 
+    @Autowired IngestQueue queue;
+    @Autowired QuarantineStorage storage;
+    @Autowired tools.jackson.databind.ObjectMapper json;
+
+    private UUID queued() {
+        UUID id = upload(null, "worker", "产品说明").documentId();
+        // Prioritize only this uncommitted test fixture, even with a local demo queue.
+        sql.fetchOne("SELECT set_config('insurepulse.dispatch', 'on', true)");
+        sql.execute("UPDATE document_ingest SET available_at = '-infinity' WHERE tenant_id = ?", tenant);
+        sql.fetchOne("SELECT set_config('insurepulse.dispatch', 'off', true)");
+        return id;
+    }
+
+    private String state(UUID document) {
+        return sql.fetchSingle("SELECT state FROM document_ingest WHERE tenant_id = ? AND document_id = ? AND version_no = 1",
+                tenant, document).get(0, String.class);
+    }
+
+    @Test
+    void cannotReportBeforeScanOrReplayAResult() {
+        UUID document = queued();
+        var source = queue.reserve();
+        assertThat(source.document()).isEqualTo(document);
+        assertThat(queue.finish(source.lease(), "PARSE_FAILED", null)).isFalse();
+        assertThat(queue.scanned(source.lease())).isTrue();
+        assertThat(queue.finish(source.lease(), "PARSED", "[{\"text\":\"产品说明\"}]")).isTrue();
+        assertThat(queue.finish(source.lease(), "PARSE_FAILED", null)).isFalse();
+        assertThat(state(document)).isEqualTo("PARSED");
+        sql.fetchOne("SELECT set_config('insurepulse.dispatch', 'off', true)");
+        accounts.activate(issuer, reader.toString());
+        assertThat(sql.fetch("SELECT parts FROM document_ingest")).isEmpty();
+    }
+
+    @Test
+    void expiresLeaseAndRejectsRevokedOrSupersededWork() {
+        UUID document = queued();
+        var old = queue.reserve();
+        sql.execute("UPDATE document_ingest SET lease_until = now() - interval '1 second' WHERE lease_id = ?", old.lease());
+        var fresh = queue.reserve();
+        assertThat(fresh.lease()).isNotEqualTo(old.lease());
+        assertThat(queue.scanned(old.lease())).isFalse();
+        assertThat(queue.scanned(fresh.lease())).isTrue();
+        upload(document, "new", "第二版");
+        assertThat(queue.finish(fresh.lease(), "NEEDS_REVIEW", null)).isFalse();
+        assertThat(state(document)).isEqualTo("SUPERSEDED");
+        sql.execute("UPDATE document_ingest SET available_at = '-infinity' WHERE tenant_id = ?", tenant);
+        var current = queue.reserve();
+        sql.execute("INSERT INTO document_acl VALUES (?, ?, ?, 'deny')", tenant, document, owner);
+        assertThat(queue.scanned(current.lease())).isFalse();
+        assertThat(sql.fetchSingle("SELECT state FROM document_ingest WHERE tenant_id = ? AND version_no = 2",
+                tenant).get(0, String.class)).isEqualTo("ACCESS_REVOKED");
+    }
+
+    @Test
+    void scannerOutageRetriesAndDetectionNeverExposesTheOriginal() throws Exception {
+        UUID document = queued();
+        var scanner = org.mockito.Mockito.mock(VirusScanner.class);
+        org.mockito.Mockito.when(scanner.clean(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new java.io.IOException()).thenReturn(false);
+        var controller = new IngestController(queue, storage, scanner, json);
+        assertThatThrownBy(controller::claim).isInstanceOfSatisfying(ResponseStatusException.class,
+                e -> assertThat(e.getStatusCode().value()).isEqualTo(503));
+        assertThat(state(document)).isEqualTo("PENDING_SCAN");
+        sql.execute("UPDATE document_ingest SET available_at = '-infinity' WHERE tenant_id = ?", tenant);
+        var result = controller.claim();
+        assertThat(result.getStatusCode().value()).isEqualTo(204);
+        assertThat(result.getBody()).isNull();
+        assertThat(state(document)).isEqualTo("REJECTED");
+    }
+
     private String original(String key) throws Exception {
         try (var response = client.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
             return new String(response.readAllBytes(), StandardCharsets.UTF_8);
