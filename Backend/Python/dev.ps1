@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('sync', 'ai', 'worker', 'ingest-once', 'check', 'test', 'verify')]
+    [ValidateSet('sync', 'ai', 'worker', 'ingest-once', 'model', 'vectors', 'vector-once', 'check', 'test', 'verify')]
     [string]$Action
 )
 
@@ -29,11 +29,11 @@ function Export-LocalSearchCertificate {
 
 if ($Action -eq 'sync') {
     foreach ($app in $apps) {
-        Invoke-ProjectUv $app @('sync', '--locked')
+        Invoke-ProjectUv $app @('sync', '--locked', '--inexact')
     }
 }
 
-if ($Action -notin 'test', 'worker', 'ingest-once' -and -not $env:OPENSEARCH_CA_FILE -and
+if ($Action -notin 'test', 'worker', 'ingest-once', 'model', 'vectors', 'vector-once' -and -not $env:OPENSEARCH_CA_FILE -and
     ($Action -eq 'sync' -or -not (Test-Path -LiteralPath $cert))) {
     Export-LocalSearchCertificate
 }
@@ -47,6 +47,10 @@ if ($Action -in 'test', 'verify') {
 switch ($Action) {
     'ai' { Invoke-ProjectUv 'insurepulse-ai' @('run', '--locked', 'insurepulse-ai') }
     'ingest-once' { Invoke-ProjectUv 'insurepulse-worker' @('run', '--locked', 'insurepulse-worker', '--ingest-once') }
+    'model' { Invoke-ProjectUv 'insurepulse-worker' @('run', '--locked', '-m', 'insurepulse_worker.embedding') }
+    { $_ -in 'vectors', 'vector-once' } {
+        Invoke-ProjectUv 'insurepulse-worker' @('run', '--locked', '--extra', 'vector', 'insurepulse-worker', "--$Action")
+    }
     'worker' { Invoke-ProjectUv 'insurepulse-worker' @('run', '--locked', 'insurepulse-worker') }
     { $_ -in 'check', 'verify' } {
         Invoke-ProjectUv 'insurepulse-worker' @('run', '--locked', 'insurepulse-worker', '--once')

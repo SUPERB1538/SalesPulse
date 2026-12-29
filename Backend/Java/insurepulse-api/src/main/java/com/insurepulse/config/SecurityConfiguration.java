@@ -36,7 +36,9 @@ public class SecurityConfiguration {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/internal/v1/ingest/claim",
-                                "/internal/v1/ingest/{lease}/result")
+                                "/internal/v1/ingest/{lease}/result",
+                                "/internal/v1/ingest/vectors/claim", "/internal/v1/ingest/vectors/{lease}/result",
+                                "/internal/v1/ingest/vectors/{lease}/retry")
                         .access((authentication, context) -> {
                             String value = context.getRequest().getHeader("X-Worker-Key");
                             return new AuthorizationDecision(expected.length >= 32 && value != null

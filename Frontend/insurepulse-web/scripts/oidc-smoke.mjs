@@ -202,8 +202,18 @@ async function checkLibrary(username, token) {
     assert.deepEqual(immutable(history[1]), immutable(created))
     assert.deepEqual((await (await request(versions + '?before=2')).json()).map(immutable), [immutable(created)])
     if (process.argv.includes('--ingest')) await checkIngest(documents, request)
-    assert.ok((await (await request(documents)).json()).some(row =>
-      row.documentId === sampleDocument && row.version === 2))
+    const visible = await (await request(documents)).json()
+    assert.ok(visible.some(row => row.documentId === sampleDocument && row.version === 2))
+    if (process.argv.includes('--vectors')) {
+      const files = visible.filter(row => row.state === 'PARSED' &&
+        ['demo.pdf', 'demo.docx', 'demo.txt', 'sample.txt'].includes(row.filename))
+      const tenant = profiles.get(username).tenantId
+      const output = execFileSync('uv', [
+        '--directory', '../../Backend/Python/insurepulse-worker', 'run', '--locked', '--extra', 'vector',
+        'python', 'tests/vector_smoke.py',
+      ], { input: JSON.stringify({ tenant, base, files }), encoding: 'utf8' })
+      console.log(output.trim())
+    }
   } else {
     const listing = await request(documents)
     assert.equal(listing.status, member ? 200 : 404)
@@ -315,8 +325,8 @@ try {
       const { subject, idToken, accessToken } = await signIn(page, username)
       try {
         subjects.add(subject)
-        if (testKnowledge) await checkLibrary(username, accessToken)
         if (process.argv.includes('--accounts')) await checkAccount(username, accessToken)
+        if (testKnowledge) await checkLibrary(username, accessToken)
         if (process.argv.includes('--api')) {
           await checkApi(accessToken, idToken, subject)
           console.log(username + ': API identity matched, missing and ID tokens rejected.')

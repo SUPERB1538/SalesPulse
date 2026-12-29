@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Day 1 已完成 | Java 受控上传、MinIO 隔离区、PostgreSQL 不可变版本、文档 ACL、列表 API | 两版原文可分别读回，重复请求不新增版本，未授权账户不可见 |
 | Day 2 已完成 | 接入扫描和受控任务领取，Python 解析 PDF、DOCX、TXT | 扫描失败不得解析，保留页码、段落、来源和版本 |
-| Day 3 | 分块、继承权限，BGE-M3 生成 1024 维向量，写入 Milvus HNSW | 语义召回可定位原文 |
+| Day 3 已完成 | 分块、继承权限，BGE-M3 生成 1024 维向量，写入 Milvus HNSW | 语义召回可定位原文 |
 | Day 4 | OpenSearch BM25 + SmartCN，双索引完成确认、复核发布和版本切换 | 同一来源、版本和块 ID，过期、撤回、未授权结果不可用 |
 | Day 5 | React 上传与列表、获准原件下载、双路检索验收 | 登录上传一份脱敏说明书，两侧均可召回，越权或旧版本不可见 |
 
@@ -118,3 +118,52 @@ pnpm --dir Frontend/insurepulse-web smoke:ingest
 | TXT | UTF-8 文本，支持 BOM，按非空行编号 | 无物理页码，page 为空 |
 
 空内容或超出文本上限进入 NEEDS_REVIEW，损坏或无法读取的文档进入 PARSE_FAILED。两者均不保留部分提取结果。后续分块需沿用来源版本和页段定位，重新确认可见范围。
+
+## Day 3 分块、BGE-M3 与 Milvus
+
+本日从 Day 2 的 `c9e35fb` 继续。已有 PARSED 版本可以直接向量化，不必再次上传或扫描。Java 管理任务和可读原文，Python 通过内部接口领取已授权的解析结果并生成向量。现有七个 Compose 服务保持不变。
+
+### 本机启动与验收
+
+沿用 Day 2 的 `INGEST_WORKER_PASSWORD` 和本机 Milvus 配置。从仓库根目录执行。首次使用先准备 Worker 依赖与模型。本机已有完整模型时，`model` 只校验文件。若在其他目录准备了相同版本，可设置进程变量 `BGE_M3_DIR`。
+
+```powershell
+.\Backend\Python\dev.ps1 sync
+.\Backend\Python\dev.ps1 model
+.\Backend\Java\insurepulse-api\dev.ps1 run
+```
+
+另开终端运行向量任务。首次使用自动按锁文件安装 `vector` 可选依赖。Windows x64 使用 [PyTorch 2.11.0 CUDA 12.8](https://pytorch.org/get-started/previous-versions/) 和 FlagEmbedding 1.4.2。检测到 CUDA 后使用 GPU 和 FP16，可设置进程变量 `BGE_DEVICE=cpu` 强制使用 CPU。普通解析、单元测试及 CI 不需要加载模型。
+
+```powershell
+.\Backend\Python\dev.ps1 vectors
+```
+
+`vectors` 和 `worker` 是同一 Worker 工程的两个启动模式。前者持续处理向量，后者执行 Day 2 的原件扫描交接和解析。单次轮询可用 `vector-once`。新环境先按 Day 2 准备演示数据并运行 `smoke:ingest`。只处理已有的已解析样例时，无需启动扫描器。等向量任务完成后，保持 Java 运行，留出 5173 端口，在另一终端执行以下命令。
+
+```powershell
+pnpm --dir Frontend/insurepulse-web smoke:vectors
+```
+
+该命令用 Chrome 逐一登录四个本机账户。仅将主管可见的演示文档 ID 和版本用于检索过滤，检查所有六个分块、三条问题的首条命中、原始页段和越权过滤。结束后可用 Ctrl+C 停止本次启动的进程。
+
+### 实现和边界
+
+- [V6 迁移](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V6__document_vectors.sql) 为任务增加独立的 `vector_state`。只有解析状态为 PARSED 且是最新上传版时才可处理。向量状态依次为 PENDING、EMBEDDING、VECTORIZED。旧版或撤权任务在复核时转为 SKIPPED。租约 15 分钟，写入失败延迟 30 秒重试，最多尝试 5 次。
+- [Java 任务服务](../../Backend/Java/insurepulse-api/src/main/java/com/insurepulse/knowledge/VectorQueue.java) 在领取及完成时绑定上传者，复核知识库、上传动作、对象 ACL 及版本。内部 POST 接口位于 `/internal/v1/ingest/vectors` 下，包括 `/claim`、`/{lease}/result` 和 `/{lease}/retry`，与 Day 2 共用服务认证。Java 校验分块完整且连续，按原始解析数据重建正文。表 `document_chunk` 的实时 RLS 继承文档授权和拒绝规则。
+- [分块器](../../Backend/Python/insurepulse-worker/src/insurepulse_worker/chunks.py) 按页、标题和表格行划分，每块最多 512 个 Unicode 码点。超长段落优先按句末切分。段号从 1 开始，字符偏移从 0 开始且不含结束位置。表格行嵌入时附带同页最近的非表格段落末尾最多 128 字，不改变原文、分块边界或引用定位。
+- [模型](https://huggingface.co/BAAI/bge-m3/tree/5617a9f61b028005a4858fdac845db406aefb181) 锁定修订 `5617a9f61b028005a4858fdac845db406aefb181`，启动校验八个文件的 SHA-256。默认目录 `.local/bge-m3` 被 Git 忽略。只在本机推理，向量经有限值、维度及归一化检查。
+- [Milvus 写入](../../Backend/Python/insurepulse-worker/src/insurepulse_worker/vectors.py) 使用集合 `insurepulse_documents_m3_5617a9f61b02_v1`，1024 维 FLOAT_VECTOR，[HNSW](https://milvus.io/docs/hnsw.md) 使用 COSINE、M=16、efConstruction=200。分块键为 `租户ID:文档ID:版本号:块序号`。相同版本重试按键 upsert，Day 4 全文索引应复用同一个键。
+- Milvus 只存向量和定位、权限标识，查询须限定租户、知识库、模型及授权版本集合。写入后若 Java 拒绝回报，派生向量可能暂时留在集合，不能据此显示正文。正式引用前还需实时复核 ACL、发布状态和生效期。VECTORIZED 仅代表向量侧完成，双索引确认及旧向量清理留给 Day 4。
+
+### 本机验收记录
+
+本次使用 RTX 5060。四份合成文档共生成六个分块，旧版 sample.txt 未入库。以下为小样本定位回归，不能据此评估全量文档的检索准确率或索引性能。
+
+| 测试问题 | 首条命中 | 定位 |
+| --- | --- | --- |
+| 保费多久交一次？ | demo.docx 缴费表格 | 第 3 段，块 2 |
+| What does the policy exclude? | demo.pdf 除外责任 | 第 2 页，块 2 |
+| 保险保障有多长时间？ | demo.docx 保障期限 | 第 1–2 段，块 1 |
+
+错误租户、错误知识库、已被替代的版本没有返回结果。验证覆盖权限撤销、过期租约、重复回报、异常向量、部分写入和幂等重试。

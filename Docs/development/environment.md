@@ -178,7 +178,7 @@ docker compose up -d --wait postgres redis minio
 
 ### 数据库约定
 
-Flyway 在业务库中管理 `insurepulse` schema 和 `flyway_schema_history`。首次迁移限定 schema 访问权限，不创建业务表。后续迁移放在 [db/migration](../../Backend/Java/insurepulse-api/src/main/resources/db/migration)，[V2](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V2__organization_and_accounts.sql) 已创建组织与账户模型，使用 PostgreSQL 的 `btree_gist` 扩展约束有效期。[V3](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V3__record_access.sql) 强制执行示例记录的行级安全策略。[V4](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V4__department_documents.sql) 增加部门库、文档 ACL、不可变版本与隔离任务。[V5](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V5__document_ingest_leases.sql) 增加扫描和解析租约，后续迁移从 V6 递增，保留已执行脚本。演示账户和记录通过 [W2 本地初始化](week-02.md) 写入。Keycloak 使用独立数据库。
+Flyway 在业务库中管理 `insurepulse` schema 和 `flyway_schema_history`。首次迁移限定 schema 访问权限，不创建业务表。后续迁移放在 [db/migration](../../Backend/Java/insurepulse-api/src/main/resources/db/migration)，[V2](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V2__organization_and_accounts.sql) 已创建组织与账户模型，使用 PostgreSQL 的 `btree_gist` 扩展约束有效期。[V3](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V3__record_access.sql) 强制执行示例记录的行级安全策略。[V4](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V4__department_documents.sql) 增加部门库、文档 ACL、不可变版本与隔离任务。[V5](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V5__document_ingest_leases.sql) 增加扫描和解析租约。[V6](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V6__document_vectors.sql) 增加向量任务和分块表，后续迁移从 V7 递增，保留已执行脚本。演示账户和记录通过 [W2 本地初始化](week-02.md) 写入。Keycloak 使用独立数据库。
 
 [Spring Boot 4.2 的 jOOQ 集成](https://docs.spring.io/spring-boot/reference/data/sql.html#data.sql.jooq) 要求 Java 21。为保留 JDK 17，项目使用 jOOQ 3.19.40，通过 `TransactionAwareDataSourceProxy` 与 Spring JDBC 共享事务。业务代码注入 `DSLContext`，在服务层使用 Spring 的 `@Transactional`。
 
@@ -210,7 +210,7 @@ docker compose up -d --wait --wait-timeout 180 milvus opensearch
 - [存活检查](http://127.0.0.1:8000/health/liveness) 只验证 HTTP 服务能否响应。
 - [就绪检查](http://127.0.0.1:8000/health/readiness) 使用 PyMilvus 列出集合，使用 opensearch-py 检查集群状态和 SmartCN 中文分词。空集合允许通过。两个依赖均可用时返回 HTTP 200 和 `{"status":"UP","milvus":true,"opensearch":true}`，否则返回 HTTP 503 和各自的可用状态。
 - [Swagger UI](http://127.0.0.1:8000/docs) 和 [OpenAPI JSON](http://127.0.0.1:8000/openapi.json) 描述当前健康检查接口。AI 只绑定本机，业务请求后续通过 Java API 进入。
-- Worker 不监听 HTTP 端口。启动后立即检查依赖，正常时每 30 秒检查一次，故障时每 5 秒重试。同时从本机 Java 领取已通过扫描的文档，解析后回报。需准备 `INGEST_WORKER_PASSWORD` 和本机 ClamAV，详见 [W3 Day 2](week-03.md#day-2-扫描任务领取与解析)。单次轮询使用 `./Backend/Python/dev.ps1 ingest-once`。当前不调用大模型，也不写入索引。
+- Worker 不监听 HTTP 端口。启动后立即检查依赖，正常时每 30 秒检查一次，故障时每 5 秒重试。同时从本机 Java 领取已通过扫描的文档，解析后回报。需准备 `INGEST_WORKER_PASSWORD` 和本机 ClamAV，详见 [W3 Day 2](week-03.md#day-2-扫描任务领取与解析)。单次轮询使用 `./Backend/Python/dev.ps1 ingest-once`。向量任务另用 `./Backend/Python/dev.ps1 vectors`，模型准备和语义检索验收见 [W3 Day 3](week-03.md#day-3-分块bge-m3-与-milvus)。
 
 | 验证命令 | 范围 |
 | --- | --- |

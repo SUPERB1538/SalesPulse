@@ -162,6 +162,81 @@ class KnowledgeIntegrationTest {
         assertThat(state(document)).isEqualTo("REJECTED");
     }
 
+    @Autowired VectorQueue vectors;
+
+    private UUID parsed() {
+        UUID document = queued();
+        var source = queue.reserve();
+        assertThat(source.document()).isEqualTo(document);
+        assertThat(queue.scanned(source.lease())).isTrue();
+        var parts = List.of(new IngestController.Part(1, 1, "heading", "条件"),
+                new IngestController.Part(1, 2, "paragraph", "保障范围"),
+                new IngestController.Part(2, 3, "paragraph", "第二页"));
+        assertThat(queue.finish(source.lease(), "PARSED", json.writeValueAsString(parts))).isTrue();
+        sql.execute("UPDATE document_ingest SET vector_after = '-infinity' WHERE tenant_id = ?", tenant);
+        return document;
+    }
+
+    @Test
+    void chunksInheritLiveAclAndPointToTheExactSource() {
+        UUID document = parsed();
+        var job = vectors.claim();
+        assertThat(job.document()).isEqualTo(document);
+        assertThat(job.base()).isEqualTo(base);
+        var spans = List.of(new VectorQueue.Span(1, 2, 0, 4), new VectorQueue.Span(3, 3, 0, 3));
+        assertThat(vectors.finish(job.lease(), job.model(), spans)).isTrue();
+        assertThat(vectors.finish(job.lease(), job.model(), spans)).isFalse();
+        sql.fetchOne("SELECT set_config('insurepulse.dispatch', 'off', true)");
+        var rows = sql.fetch("SELECT chunk_id, page, body FROM document_chunk ORDER BY ordinal");
+        assertThat(rows.getValues("body", String.class)).containsExactly("条件\n保障范围", "第二页");
+        assertThat(rows.getValues("page", Integer.class)).containsExactly(1, 2);
+        assertThat(rows.get(0).get("chunk_id")).isEqualTo(tenant + ":" + document + ":1:1");
+
+        accounts.activate(issuer, reader.toString());
+        assertThat(sql.fetch("SELECT * FROM document_chunk")).isEmpty();
+        sql.execute("INSERT INTO document_acl VALUES (?, ?, ?, 'allow')", tenant, document, reader);
+        assertThat(sql.fetch("SELECT * FROM document_chunk")).hasSize(2);
+        sql.execute("INSERT INTO document_acl VALUES (?, ?, ?, 'deny')", tenant, document, reader);
+        assertThat(sql.fetch("SELECT * FROM document_chunk")).isEmpty();
+        upload(document, "replace", "新版本");
+        assertThat(sql.fetch("SELECT * FROM document_chunk")).isEmpty();
+    }
+
+    @Test
+    void vectorCompletionRejectsChangedSourceAndExpiredLease() {
+        UUID document = parsed();
+        var first = vectors.claim();
+        sql.execute("UPDATE document_ingest SET vector_until = now() WHERE vector_lease = ?", first.lease());
+        var next = vectors.claim();
+        assertThat(next.lease()).isNotEqualTo(first.lease());
+        assertThat(vectors.finish(first.lease(), null, null)).isFalse();
+        upload(document, "replacement", "新内容");
+        assertThat(vectors.finish(next.lease(), next.model(), List.of())).isFalse();
+        assertThat(sql.fetchSingle("SELECT vector_state FROM document_ingest WHERE tenant_id = ? AND version_no = 1",
+                tenant).get(0, String.class)).isEqualTo("SKIPPED");
+        assertThat(sql.fetch("SELECT * FROM document_chunk")).isEmpty();
+    }
+
+    @Test
+    void vectorFailureRequeuesWithoutChangingParsedText() {
+        UUID document = parsed();
+        var job = vectors.claim();
+        assertThat(vectors.finish(job.lease(), null, null)).isTrue();
+        assertThat(state(document)).isEqualTo("PARSED");
+        assertThat(sql.fetchSingle("SELECT vector_state FROM document_ingest WHERE tenant_id = ?", tenant)
+                .get(0, String.class)).isEqualTo("PENDING");
+    }
+
+    @Test
+    void rejectsCrossPageOrIncompleteChunkMapping() {
+        parsed();
+        var job = vectors.claim();
+        assertThatThrownBy(() -> vectors.finish(job.lease(), job.model(), List.of(new VectorQueue.Span(1, 3, 0, 3))))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(400));
+        assertThat(sql.fetch("SELECT * FROM document_chunk")).isEmpty();
+    }
+
     private String original(String key) throws Exception {
         try (var response = client.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
             return new String(response.readAllBytes(), StandardCharsets.UTF_8);

@@ -35,11 +35,22 @@ def main() -> None:
     parser.add_argument(
         "--ingest-once", action="store_true", help="Poll Java once for a scanned file"
     )
+    parser.add_argument(
+        "--vectors", action="store_true", help="Process vector jobs continuously"
+    )
+    parser.add_argument(
+        "--vector-once", action="store_true", help="Poll for one parsed document"
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     stop = Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
+    if args.vectors or args.vector_once:
+        from .vectors import run_vectors
+
+        run_vectors(stop, args.vector_once)
+        return
     if args.once:
         raise SystemExit(run(SearchSettings.load(), stop, once=True))
     client = IngestClient.load()
