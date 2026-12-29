@@ -100,6 +100,12 @@ class IdentityIntegrationTest {
     }
 
     @Test
+    void unboundIdentityCannotChooseAnAccountByNameOrQueryString() throws Exception {
+        assertThat(request("/api/v1/auth/me", null).statusCode()).isEqualTo(401);
+        assertThat(request("/api/v1/auth/me?subject=sales-a", sign(claims(), signer)).statusCode()).isEqualTo(403);
+    }
+
+    @Test
     void authenticationAloneDoesNotGrantOtherRoutes() throws Exception {
         assertThat(request("/api/v1/restricted", sign(claims(), signer)).statusCode()).isEqualTo(403);
     }

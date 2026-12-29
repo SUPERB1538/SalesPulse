@@ -35,7 +35,7 @@ public class SecurityConfiguration {
                                 "/actuator/health/readiness", "/api/v1/system/health",
                                 "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**")
                         .permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/identity").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/identity", "/api/v1/auth/me").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()))
                 .build();

@@ -3,7 +3,8 @@
 param(
     [ValidateSet('run', 'verify', 'package')]
     [string]$Action = 'run',
-    [string]$JdkHome = $env:JAVA17_HOME
+    [string]$JdkHome = $env:JAVA17_HOME,
+    [switch]$SeedAccounts
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,7 +12,7 @@ $keys = @('POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PASSWORD', 'POSTGRES_PORT',
           'POSTGRES_HOST', 'REDIS_PASSWORD', 'REDIS_PORT', 'REDIS_HOST', 'API_PORT', 'AI_PORT',
           'KEYCLOAK_PORT', 'KEYCLOAK_REALM', 'OIDC_ISSUER_URI', 'OIDC_AUDIENCE')
 $saved = @{}
-foreach ($key in $keys + @('JAVA_HOME', 'Path', 'INSUREPULSE_INTEGRATION_TESTS')) {
+foreach ($key in $keys + @('JAVA_HOME', 'Path', 'INSUREPULSE_INTEGRATION_TESTS', 'INSUREPULSE_LOCAL_SUBJECTS')) {
     $saved[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
 }
 
@@ -58,7 +59,16 @@ try {
             & .\mvnw.cmd -B -ntp verify
         }
         'package' { & .\mvnw.cmd -B -ntp package -DskipTests }
-        'run' { & .\mvnw.cmd -B -ntp spring-boot:run }
+        'run' {
+            if ($SeedAccounts) {
+                $directory = & node ../../../Deploy/config/setup-keycloak.mjs --subjects
+                if ($LASTEXITCODE) { throw 'Keycloak identity lookup failed' }
+                $env:INSUREPULSE_LOCAL_SUBJECTS = $directory | Select-Object -Last 1
+                & .\mvnw.cmd -B -ntp spring-boot:run '-Dspring-boot.run.profiles=local-seed'
+            } else {
+                & .\mvnw.cmd -B -ntp spring-boot:run
+            }
+        }
     }
     if ($LASTEXITCODE) { throw "Maven failed ($LASTEXITCODE)" }
 } finally {

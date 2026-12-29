@@ -178,7 +178,7 @@ docker compose up -d --wait postgres redis
 
 ### 数据库约定
 
-Flyway 在业务库中管理 `insurepulse` schema 和 `flyway_schema_history`。首次迁移限定 schema 访问权限，不创建业务表。后续迁移放在 [db/migration](../../Backend/Java/insurepulse-api/src/main/resources/db/migration)，从 `V2__描述.sql` 开始递增，不修改已执行的脚本。Keycloak 使用独立数据库。
+Flyway 在业务库中管理 `insurepulse` schema 和 `flyway_schema_history`。首次迁移限定 schema 访问权限，不创建业务表。后续迁移放在 [db/migration](../../Backend/Java/insurepulse-api/src/main/resources/db/migration)，[V2](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V2__organization_and_accounts.sql) 已创建组织与账户模型，使用 PostgreSQL 的 `btree_gist` 扩展约束有效期。后续从 `V3__描述.sql` 开始递增，保留已执行脚本。演示账户通过 [W2 Day 3 本地初始化](week-02.md) 写入。Keycloak 使用独立数据库。
 
 [Spring Boot 4.2 的 jOOQ 集成](https://docs.spring.io/spring-boot/reference/data/sql.html#data.sql.jooq) 要求 Java 21。为保留 JDK 17，项目使用 jOOQ 3.19.40，通过 `TransactionAwareDataSourceProxy` 与 Spring JDBC 共享事务。业务代码注入 `DSLContext`，在服务层使用 Spring 的 `@Transactional`。
 

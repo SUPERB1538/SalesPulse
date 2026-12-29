@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Day 1 · 已完成 | Keycloak 业务域、OIDC 客户端、四个测试身份 | Chrome 完成授权码和 PKCE S256 登录、验签、退出，拒绝不合规请求 |
 | Day 2 · 已完成 | Spring Security 资源服务器 | 校验签名、签发者、受众和有效期，覆盖缺失、过期和错误受众令牌，保留健康检查 |
-| Day 3 | PostgreSQL 组织、部门、团队、账户、管理关系及角色 | Flyway 迁移、外键、复合唯一及检查约束，按签发者和主体关联四个身份，分开建模角色与数据范围 |
+| Day 3 · 已完成 | PostgreSQL 组织、部门、团队、账户、管理关系及角色 | Flyway 迁移、外键、复合唯一及检查约束，按签发者和主体关联四个身份，分开建模角色与数据范围 |
 | Day 4 | A0/A1、对象 ACL、RLS 和权限缓存设计 | 请求按事务设置身份，无身份默认拒绝，直接查询和 API 均不可越权。明确 Redis 权限键、版本、过期与失效机制 |
 | Day 5 | React 主界面、登录、退出和当前账户范围 | 四个账号逐一验收，验证两名销售互不可见、主管仅看直属团队、系统管理员默认无客户明细 |
 
@@ -72,7 +72,7 @@ pnpm --dir Frontend/insurepulse-web smoke:identity
 
 ### 身份接口
 
-`GET /api/v1/auth/identity` 通过 `Authorization: Bearer <access_token>` 接收访问令牌。响应只包含已验证的签发者和主体标识，不建立登录会话。Day 3 将以这两个字段关联业务账户。
+`GET /api/v1/auth/identity` 通过 `Authorization: Bearer <access_token>` 接收访问令牌。响应只包含已验证的签发者和主体标识，不建立登录会话。Day 3 使用这两个字段关联业务账户。
 
 | 请求条件 | 预期结果 |
 | --- | --- |
@@ -83,4 +83,44 @@ pnpm --dir Frontend/insurepulse-web smoke:identity
 
 Java 根据 `KEYCLOAK_PORT` 和 `KEYCLOAK_REALM` 生成默认签发者地址，按需从该地址下的 `/protocol/openid-connect/certs` 获取公钥。可用 `OIDC_ISSUER_URI` 和 `OIDC_AUDIENCE` 覆盖 Java 配置。本机联调复用 Day 1 的默认配置。
 
-既有健康检查和本地 Swagger 文档可匿名读取。当前接口仅验证登录身份。角色、数据范围和行级隔离将在 Day 3 和 Day 4 接入。
+既有健康检查和本地 Swagger 文档可匿名读取。当前接口仅验证登录身份。业务账户与范围通过下方接口读取。
+
+## Day 3 业务账户
+
+### 初始化与复测
+
+在仓库根目录执行。使用 Day 1 的本地 `.env`、前端依赖和 Chrome。首次准备演示数据时使用以下命令。
+
+```powershell
+docker compose up -d --wait --wait-timeout 180 postgres redis keycloak
+.\Backend\Java\insurepulse-api\dev.ps1 verify
+.\Backend\Java\insurepulse-api\dev.ps1 run -SeedAccounts
+```
+
+`-SeedAccounts` 调用本机 Keycloak 管理脚本，核对四个测试账号并取得实际用户 ID。Java 在 `local-seed` 配置下将机构、部门、团队、账户、角色及授权写入同一事务。初始化限本机 `insurepulse` 库和业务域。已有演示机构时只核对主体绑定，保留现有角色、状态及范围。若重建业务域后 ID 变化，先核对新旧绑定，脚本会拒绝自动改绑。
+
+保持 Java 运行，另开终端并留出 Web 端口。以下命令检查四个账号的登录、退出、身份接口、业务账户、管理关系和数据范围。
+
+```powershell
+pnpm --dir Frontend/insurepulse-web smoke:accounts
+```
+
+之后可用普通 `dev.ps1 run` 启动。普通启动和 Flyway 迁移均不创建演示账户。已有的 `smoke:identity` 仍可单独验证 Day 2。
+
+### 模型与接口
+
+[V2 迁移](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V2__organization_and_accounts.sql) 使用机构作为租户边界，当前一个身份只对应一个业务账户。
+
+| 表 | 用途 |
+| --- | --- |
+| `organization`、`department`、`team` | 机构、部门与团队，复合外键保证上下级归属同一租户 |
+| `account` | 全局唯一的 `(issuer, subject)` 绑定、显示名和启用状态 |
+| `team_membership` | 保存团队归属、直属主管和有效期。主管必须属于同一团队，账户不能管理自己 |
+| `role_template`、`role_action`、`account_role` | 角色、动作集合及有时效的角色分配 |
+| `scope_grant` | 独立的数据范围授权，MVP 支持 A0、A1。管理员 D 无范围记录 |
+
+时间区间包含起点、排除终点。调组时结束原归属并新增归属。角色与范围绑定归属记录，旧授权不会自动转入新团队。数据库拒绝同一账户时间重叠的归属、同一归属时间重叠的范围，以及同时重复分配相同角色。
+
+`GET /api/v1/auth/me` 使用 Day 2 的 Bearer 访问令牌。服务端从已验证的 `iss` 和 `sub` 查询当前有效归属。无效令牌返回 401，未绑定、停用或无有效团队归属返回 403。成功返回 200，并设置 `Cache-Control: no-store`。没有有效主管时省略 `managerAccountId`，没有授权范围时省略 `scopeCode`。客户端不能指定其他账户。
+
+Day 3 验收覆盖账户映射和权限配置。客户数据查询的 A0/A1 执行、ACL、RLS 和权限缓存设计留在 Day 4。

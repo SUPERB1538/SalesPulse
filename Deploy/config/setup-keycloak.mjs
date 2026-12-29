@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import { deepStrictEqual, ok } from 'node:assert/strict'
-import { accounts, audience, callback, clientId, credentials, realm, server, web } from './local-oidc.mjs'
+import { accounts, audience, callback, clientId, credentials, issuer, realm, server, web } from './local-oidc.mjs'
 
 const env = parseEnv(readFileSync(new URL('../../.env', import.meta.url), 'utf8'))
 const username = env.KC_BOOTSTRAP_ADMIN_USERNAME
@@ -112,12 +112,15 @@ async function setup() {
       for (const [key, value] of Object.entries(mapper.config)) deepStrictEqual(match.config[key], value)
     }
   }
+  const subjects = {}
   for (const user of accounts) {
     const [record] = await (await admin('/' + realm + '/users?exact=true&username=' + user.username)).json()
-    ok(record?.enabled && record.username === user.username, 'Check user ' + user.username)
+    ok(record?.enabled && record.username === user.username && record.id, 'Check user ' + user.username)
+    subjects[user.username] = record.id
   }
   ok(existsSync(credentials), 'Existing realm: restore .local/keycloak-users.json or update it manually')
   console.log('Verified both OIDC clients and four enabled users. Local passwords: .local/keycloak-users.json')
+  if (process.argv.includes('--subjects')) console.log(JSON.stringify({ issuer, subjects }))
 }
 
 try {

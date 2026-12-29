@@ -1,0 +1,109 @@
+package com.insurepulse.identity;
+
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import org.jooq.DSLContext;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+/** Opt-in fixture for the local Keycloak realm. Never update existing identity bindings. */
+@Component
+@Profile("local-seed")
+public class LocalAccountSeed implements ApplicationRunner {
+    private static final String CODE = "insurepulse-local";
+    private final DSLContext sql;
+    private final String issuer;
+    private final Map<String, UUID> subjects;
+
+    record Directory(String issuer, Map<String, UUID> subjects) {}
+
+    public LocalAccountSeed(DSLContext sql, ObjectMapper mapper,
+                            @Value("${spring.datasource.url}") String database,
+                            @Value("${insurepulse.oidc.issuer}") String issuer,
+                            @Value("${INSUREPULSE_LOCAL_SUBJECTS}") String json) {
+        var directory = mapper.readValue(json, Directory.class);
+        this.sql = sql;
+        this.issuer = issuer;
+        this.subjects = directory.subjects();
+        if (!database.matches("jdbc:postgresql://127[.]0[.]0[.]1:[0-9]+/insurepulse")
+                || !issuer.matches("http://127[.]0[.]0[.]1:[0-9]+/realms/insurepulse")
+                || !issuer.equals(directory.issuer())
+                || !subjects.keySet().equals(Set.of("sales-a", "sales-b", "lead-c", "admin-d"))
+                || subjects.containsValue(null) || new HashSet<>(subjects.values()).size() != 4) {
+            throw new IllegalArgumentException("Expected four distinct identities and local development services");
+        }
+    }
+
+    @Override
+    @Transactional
+    public void run(ApplicationArguments args) {
+        UUID tenant = sql.fetchOptional("""
+                INSERT INTO organization (code, name) VALUES (?, '保脉演示机构')
+                ON CONFLICT (code) DO NOTHING RETURNING tenant_id
+                """, CODE).map(row -> row.get(0, UUID.class)).orElse(null);
+        if (tenant == null) {
+            var bound = sql.fetch("""
+                    SELECT a.subject FROM account a JOIN organization o USING (tenant_id)
+                    WHERE o.code = ? AND a.issuer = ?
+                    """, CODE, issuer).intoSet("subject", String.class);
+            if (!subjects.values().stream().map(UUID::toString).allMatch(bound::contains)) {
+                throw new IllegalStateException("Existing local bindings differ. Review the issuer and subjects.");
+            }
+            return;
+        }
+        UUID department = sql.fetchOne("""
+                INSERT INTO department (tenant_id, code, name) VALUES (?, 'sales', '销售部') RETURNING id
+                """, tenant).get(0, UUID.class);
+        UUID team = sql.fetchOne("""
+                INSERT INTO team (tenant_id, department_id, code, name)
+                VALUES (?, ?, 'sales-1', '销售一组') RETURNING id
+                """, tenant, department).get(0, UUID.class);
+
+        role(tenant, "sales", "销售顾问", "followup.create", "followup.read");
+        role(tenant, "team_lead", "团队主管", "followup.read", "team.summary");
+        role(tenant, "system_admin", "系统管理员", "account.manage");
+        Member lead = member(tenant, team, "lead-c", "主管 C", "team_lead", "A1", null);
+        member(tenant, team, "sales-a", "销售 A", "sales", "A0", lead);
+        member(tenant, team, "sales-b", "销售 B", "sales", "A0", lead);
+        member(tenant, team, "admin-d", "管理员 D", "system_admin", null, null);
+    }
+
+    private void role(UUID tenant, String code, String name, String... actions) {
+        sql.execute("INSERT INTO role_template (tenant_id, code, name) VALUES (?, ?, ?)", tenant, code, name);
+        for (String action : actions) {
+            sql.execute("INSERT INTO role_action (tenant_id, role_code, action_code) VALUES (?, ?, ?)",
+                    tenant, code, action);
+        }
+    }
+
+    private record Member(UUID account, UUID membership) {}
+
+    private Member member(UUID tenant, UUID team, String username, String name, String role,
+                          String scope, Member manager) {
+        UUID account = sql.fetchOne("""
+                INSERT INTO account (tenant_id, issuer, subject, display_name)
+                VALUES (?, ?, ?, ?) RETURNING id
+                """, tenant, issuer, subjects.get(username).toString(), name).get(0, UUID.class);
+        UUID membership = sql.fetchOne("""
+                INSERT INTO team_membership
+                    (tenant_id, team_id, account_id, manager_membership_id, manager_account_id)
+                VALUES (?, ?, ?, ?, ?) RETURNING id
+                """, tenant, team, account, manager == null ? null : manager.membership(),
+                manager == null ? null : manager.account()).get(0, UUID.class);
+        sql.execute("INSERT INTO account_role (tenant_id, membership_id, role_code) VALUES (?, ?, ?)",
+                tenant, membership, role);
+        if (scope != null) {
+            sql.execute("INSERT INTO scope_grant (tenant_id, membership_id, scope_code) VALUES (?, ?, ?)",
+                    tenant, membership, scope);
+        }
+        return new Member(account, membership);
+    }
+}

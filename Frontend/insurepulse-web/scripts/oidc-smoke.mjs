@@ -67,6 +67,30 @@ unregistered.set('redirect_uri', web + '/not-registered')
 assert.equal((await get(oidc + '/auth?' + unregistered)).status, 400)
 console.log('Rejected missing/plain PKCE and unregistered redirect URI.')
 
+const profiles = new Map()
+const expectedAccounts = new Map([
+  ['sales-a', ['销售 A', 'sales', 'A0']],
+  ['sales-b', ['销售 B', 'sales', 'A0']],
+  ['lead-c', ['主管 C', 'team_lead', 'A1']],
+  ['admin-d', ['管理员 D', 'system_admin', null]],
+])
+
+async function checkAccount(username, token) {
+  const response = await fetch(api + '/api/v1/auth/me', {
+    headers: { Authorization: 'Bearer ' + token },
+    redirect: 'error', signal: AbortSignal.timeout(10000),
+  })
+  assert.equal(response.status, 200, 'Expected a bound account for ' + username)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  const profile = await response.json()
+  const [name, role, scope] = expectedAccounts.get(username)
+  assert.equal(profile.displayName, name)
+  assert.deepEqual(profile.roles, [role])
+  assert.equal(profile.scopeCode, scope ?? undefined)
+  assert.ok(profile.accountId && profile.teamId && profile.departmentId && profile.tenantId)
+  profiles.set(username, profile)
+}
+
 async function checkApi(accessToken, idToken, subject) {
   const endpoint = api + '/api/v1/auth/identity'
   const request = token => fetch(endpoint, {
@@ -164,6 +188,7 @@ try {
       const { subject, idToken, accessToken } = await signIn(page, username)
       try {
         subjects.add(subject)
+        if (process.argv.includes('--accounts')) await checkAccount(username, accessToken)
         if (process.argv.includes('--api')) {
           await checkApi(accessToken, idToken, subject)
           console.log(username + ': API identity matched, missing and ID tokens rejected.')
@@ -177,6 +202,17 @@ try {
     }
   }
   assert.equal(subjects.size, accounts.length)
+  if (process.argv.includes('--accounts')) {
+    const lead = profiles.get('lead-c')
+    assert.equal(new Set([...profiles.values()].map(user => user.accountId)).size, 4)
+    for (const [username, user] of profiles) {
+      assert.equal(user.tenantId, lead.tenantId)
+      assert.equal(user.departmentId, lead.departmentId)
+      assert.equal(user.teamId, lead.teamId)
+      assert.equal(user.managerAccountId, username.startsWith('sales-') ? lead.accountId : undefined)
+    }
+    console.log('Four business accounts, role assignments, reporting lines and A0/A1/no scope passed.')
+  }
 } finally {
   landing.close()
   await browser.close()

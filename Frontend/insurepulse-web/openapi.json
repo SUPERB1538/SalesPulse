@@ -46,6 +46,38 @@
         }
       }
     },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": [
+          "identity-controller"
+        ],
+        "summary": "读取当前业务账户和有效组织归属",
+        "operationId": "currentAccount",
+        "responses": {
+          "200": {
+            "description": "当前业务账户",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "访问令牌缺失或无效"
+          },
+          "403": {
+            "description": "无有效业务账户或团队归属"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/identity": {
       "get": {
         "tags": [
@@ -192,6 +224,65 @@
         "required": [
           "ai",
           "api"
+        ]
+      },
+      "AccountProfile": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "department": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "team": {
+            "type": "string"
+          },
+          "managerAccountId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "无有效直属主管时省略"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scopeCode": {
+            "type": "string",
+            "description": "当前数据范围，未授权时省略"
+          }
+        },
+        "required": [
+          "accountId",
+          "department",
+          "departmentId",
+          "displayName",
+          "organization",
+          "roles",
+          "team",
+          "teamId",
+          "tenantId"
         ]
       },
       "Identity": {

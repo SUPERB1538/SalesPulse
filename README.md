@@ -2,7 +2,7 @@
 
 **保脉 InsurePulse** 是面向保险销售团队的实时反馈助手。第一版面向单个部门，销售人员可记录客户反馈、确认 AI 提取的要点，并在权限范围内查询带出处的答案。
 
-**当前进度**　[W2 Day 2](Docs/development/week-02.md) 已接入 Spring Security 和 JWT 身份认证。四个 Keycloak 测试账号均已通过 Java 身份接口验证。后续将关联业务账户、实施数据权限并接入 React 登录页面。
+**当前进度**　[W2 Day 3](Docs/development/week-02.md) 已将四个 Keycloak 身份关联到 PostgreSQL 业务账户。`GET /api/v1/auth/me` 返回当前组织、团队、直属主管、角色及数据范围。首次准备演示账户时运行 `./Backend/Java/insurepulse-api/dev.ps1 run -SeedAccounts`。
 
 ## 启动本地基础设施
 
