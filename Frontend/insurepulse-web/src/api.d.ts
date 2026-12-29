@@ -34,6 +34,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/access/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出当前账户可见的示例记录 */
+        get: operations["visibleRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/records/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询一条可见的示例记录 */
+        get: operations["visibleRecord"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/identity": {
         parameters: {
             query?: never;
@@ -111,6 +145,13 @@ export interface components {
             /** Format: uuid */
             tenantId: string;
         };
+        Detail: {
+            detail: string;
+            /** Format: uuid */
+            id: string;
+            owner: string;
+            title: string;
+        };
         Identity: {
             issuer: string;
             subject: string;
@@ -124,6 +165,12 @@ export interface components {
             latencyMs: number;
             /** @enum {string} */
             status: "UP" | "DOWN" | "UNREACHABLE";
+        };
+        Summary: {
+            /** Format: uuid */
+            id: string;
+            owner: string;
+            title: string;
         };
         SystemHealth: {
             ai: components["schemas"]["Probe"];
@@ -191,6 +238,83 @@ export interface operations {
                     "application/vnd.spring-boot.actuator.v2+json": Record<string, never>;
                     "application/vnd.spring-boot.actuator.v3+json": Record<string, never>;
                 };
+            };
+        };
+    };
+    visibleRecords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 可见记录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Summary"][];
+                };
+            };
+            /** @description 访问令牌缺失或无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 无有效业务账户或团队归属 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    visibleRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 可见记录详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Detail"];
+                };
+            };
+            /** @description 访问令牌缺失或无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 无有效业务账户或团队归属 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 记录不存在或不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

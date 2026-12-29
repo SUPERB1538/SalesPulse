@@ -89,6 +89,35 @@ async function checkAccount(username, token) {
   assert.equal(profile.scopeCode, scope ?? undefined)
   assert.ok(profile.accountId && profile.teamId && profile.departmentId && profile.tenantId)
   profiles.set(username, profile)
+  await checkRecords(username, token)
+}
+
+async function checkRecords(username, token) {
+  const base = api + '/api/v1/access/records'
+  const request = path => fetch(base + path, {
+    headers: { Authorization: 'Bearer ' + token }, redirect: 'error', signal: AbortSignal.timeout(10000),
+  })
+  const a = '517c09a8-b100-40a0-b001-000000000001'
+  const b = '517c09a8-b100-40a0-b001-000000000002'
+  const expected = { 'sales-a': [a], 'sales-b': [b], 'lead-c': [a, b], 'admin-d': [] }[username]
+  const response = await request('?scope=A1&accountId=' + b)
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  const records = await response.json()
+  assert.deepEqual(records.map(row => row.id).sort(), expected)
+  for (const id of [a, b, '00000000-0000-0000-0000-000000000000']) {
+    const detail = await request('/' + id)
+    if (expected.includes(id)) {
+      assert.equal(detail.status, 200)
+      const body = await detail.json()
+      assert.equal(body.id, id)
+      assert.ok(body.detail)
+    } else {
+      assert.equal(detail.status, 404)
+      assert.ok(!(await detail.text()).includes('客户'))
+    }
+  }
+  console.log(username + ': ' + expected.length + ' visible records, direct detail access checked.')
 }
 
 async function checkApi(accessToken, idToken, subject) {

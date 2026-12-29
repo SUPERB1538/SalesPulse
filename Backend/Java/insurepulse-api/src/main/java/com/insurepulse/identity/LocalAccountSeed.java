@@ -45,6 +45,27 @@ public class LocalAccountSeed implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
+        seedDirectory();
+        example("sales-a", "517c09a8-b100-40a0-b001-000000000001", "家庭保障需求回访",
+                "客户希望在周五下午沟通家庭保障需求，届时确认预算和保障对象。");
+        example("sales-b", "517c09a8-b100-40a0-b001-000000000002", "续保资料确认",
+                "客户已收到续保提醒，计划下周一核对联系地址和所需资料。");
+    }
+
+    private void example(String username, String id, String title, String detail) {
+        var account = sql.fetchSingle("""
+                SELECT a.tenant_id, a.id FROM account a JOIN organization o USING (tenant_id)
+                WHERE o.code = ? AND a.issuer = ? AND a.subject = ?
+                """, CODE, issuer, subjects.get(username).toString());
+        RecordAccessService.bind(sql, account.get("tenant_id", UUID.class), account.get("id", UUID.class));
+        sql.execute("""
+                INSERT INTO access_record (tenant_id, id, owner_membership_id, title, detail)
+                SELECT tenant_id, ?, membership_id, ?, ? FROM current_reader
+                ON CONFLICT (tenant_id, id) DO NOTHING
+                """, UUID.fromString(id), title, detail);
+    }
+
+    private void seedDirectory() {
         UUID tenant = sql.fetchOptional("""
                 INSERT INTO organization (code, name) VALUES (?, '保脉演示机构')
                 ON CONFLICT (code) DO NOTHING RETURNING tenant_id

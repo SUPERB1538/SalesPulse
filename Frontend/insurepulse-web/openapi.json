@@ -107,6 +107,87 @@
         ]
       }
     },
+    "/api/v1/access/records": {
+      "get": {
+        "tags": [
+          "record-access-controller"
+        ],
+        "summary": "列出当前账户可见的示例记录",
+        "operationId": "visibleRecords",
+        "responses": {
+          "200": {
+            "description": "可见记录",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Summary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "访问令牌缺失或无效"
+          },
+          "403": {
+            "description": "无有效业务账户或团队归属"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/access/records/{id}": {
+      "get": {
+        "tags": [
+          "record-access-controller"
+        ],
+        "summary": "查询一条可见的示例记录",
+        "operationId": "visibleRecord",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "可见记录详情",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "访问令牌缺失或无效"
+          },
+          "403": {
+            "description": "无有效业务账户或团队归属"
+          },
+          "404": {
+            "description": "记录不存在或不可见"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/actuator": {
       "get": {
         "tags": [
@@ -298,6 +379,50 @@
         "required": [
           "issuer",
           "subject"
+        ]
+      },
+      "Summary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "owner",
+          "title"
+        ]
+      },
+      "Detail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "id",
+          "owner",
+          "title"
         ]
       },
       "Link": {
