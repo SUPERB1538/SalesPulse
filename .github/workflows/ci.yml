@@ -35,7 +35,7 @@ jobs:
       - name: Validate Compose and wait for Java dependencies
         run: |
           docker compose config --quiet
-          docker compose up -d --wait --wait-timeout 120 postgres redis
+          docker compose up -d --wait --wait-timeout 120 postgres redis minio
       - name: Verify Java and export OpenAPI
         run: |
           set -a

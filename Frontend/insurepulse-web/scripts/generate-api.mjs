@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import openapiTS, { astToString } from 'openapi-typescript'
+import ts from 'typescript'
 
 const check = process.argv.includes('--check')
 const fromJava = !check || process.argv.includes('--from-java')
@@ -11,7 +12,14 @@ const document = JSON.parse(await readFile(source, 'utf8'))
 delete document.servers
 const schema = JSON.stringify(document, null, 2) + '\n'
 const types = '// Generated from Java OpenAPI. Run pnpm api:generate to update.\n'
-  + astToString(await openapiTS(document, { alphabetize: true }))
+  + astToString(await openapiTS(document, {
+    alphabetize: true,
+    transform(schema) {
+      if (schema.type === 'string' && schema.format === 'binary') {
+        return ts.factory.createTypeReferenceNode('Blob')
+      }
+    },
+  }))
 
 for (const [path, content] of [[schemaPath, schema], [typesPath, types]]) {
   if (check) {

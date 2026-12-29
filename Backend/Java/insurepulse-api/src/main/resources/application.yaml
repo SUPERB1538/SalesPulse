@@ -1,4 +1,12 @@
 spring:
+  mvc:
+    problemdetails:
+      enabled: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+      file-size-threshold: 11MB
   application:
     name: insurepulse-api
   datasource:
@@ -24,6 +32,11 @@ spring:
         enabled: false
 
 insurepulse:
+  storage:
+    endpoint: ${MINIO_ENDPOINT:http://127.0.0.1:${MINIO_API_PORT:9000}}
+    bucket: ${MINIO_DOCUMENT_BUCKET:insurepulse-quarantine}
+    access-key: ${MINIO_ACCESS_KEY:${MINIO_ROOT_USER:}}
+    secret-key: ${MINIO_SECRET_KEY:${MINIO_ROOT_PASSWORD:}}
   oidc:
     issuer: ${OIDC_ISSUER_URI:http://127.0.0.1:${KEYCLOAK_PORT:8081}/realms/${KEYCLOAK_REALM:insurepulse}}
     audience: ${OIDC_AUDIENCE:insurepulse-api}

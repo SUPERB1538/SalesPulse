@@ -120,6 +120,72 @@ async function checkRecords(username, token) {
   console.log(username + ': ' + expected.length + ' visible records, direct detail access checked.')
 }
 
+let sampleDocument
+async function checkLibrary(username, token) {
+  const root = api + '/api/v1/knowledge-bases'
+  const base = '517c09a8-b100-40a0-b003-000000000001'
+  const documents = '/' + base + '/documents'
+  const request = (path, key, text) => {
+    const headers = { Authorization: 'Bearer ' + token }
+    let body
+    if (key) {
+      headers['Idempotency-Key'] = key
+      body = new FormData()
+      body.set('file', new Blob([text], { type: 'text/plain' }), 'sample.txt')
+    }
+    return fetch(root + path, {
+      headers, body, method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(20000),
+    })
+  }
+  assert.equal((await get(root)).status, 401)
+  const library = await request('?scope=A1')
+  assert.equal(library.status, 200)
+  assert.match(library.headers.get('cache-control'), /no-store/)
+  const items = await library.json()
+  const lead = username === 'lead-c'
+  const member = lead || username === 'sales-a'
+  assert.deepEqual(items.map(item => [item.id, item.canUpload]), member ? [[base, lead]] : [])
+  if (lead) {
+    const content = '保脉演示材料，仅供测试。'
+    const [first, retry] = await Promise.all([
+      request(documents, 'w3-demo-create', content),
+      request(documents, 'w3-demo-create', content),
+    ])
+    assert.equal(retry.status, 201)
+    assert.equal(first.status, 201)
+    const created = await first.json()
+    assert.equal(created.version, 1)
+    assert.equal(created.sha256, createHash('sha256').update(content).digest('hex'))
+    assert.equal(created.state, 'PENDING_SCAN')
+    assert.ok(!('objectKey' in created || 'bucket' in created))
+    sampleDocument = created.documentId
+    assert.deepEqual(await retry.json(), created)
+    assert.equal((await request(documents, 'w3-invalid', '\u0000')).status, 415)
+    assert.equal((await request(documents, 'w3-empty', '')).status, 400)
+    assert.equal((await request(documents, 'w3-demo-create', 'Changed')).status, 409)
+    const versions = documents + '/' + sampleDocument + '/versions'
+    const revisions = await Promise.all([1, 2].map(() =>
+      request(versions, 'w3-demo-revise', content + '第二版。')))
+    for (const revision of revisions) {
+      assert.equal(revision.status, 201)
+      assert.equal((await revision.json()).version, 2)
+    }
+    const history = await (await request(versions)).json()
+    assert.deepEqual(history.map(row => row.version), [2, 1])
+    assert.deepEqual(history[1], created)
+    assert.deepEqual(await (await request(versions + '?before=2')).json(), [created])
+    assert.ok((await (await request(documents)).json()).some(row =>
+      row.documentId === sampleDocument && row.version === 2))
+  } else {
+    const listing = await request(documents)
+    assert.equal(listing.status, member ? 200 : 404)
+    if (member) assert.ok(!(await listing.json()).some(row => row.documentId === sampleDocument))
+    assert.equal((await request(documents, 'w3-forbidden', 'Private')).status, member ? 403 : 404)
+    assert.equal((await request(documents + '/' + sampleDocument + '/versions')).status, 404)
+  }
+  console.log(username + ': library visibility, upload and version access passed.')
+}
+
 async function checkApi(accessToken, idToken, subject) {
   const endpoint = api + '/api/v1/auth/identity'
   const request = token => fetch(endpoint, {
@@ -209,7 +275,11 @@ try {
   landing.listen(Number(new URL(web).port || 80), '127.0.0.1')
   await once(landing, 'listening')
   const subjects = new Set()
-  for (const { username } of accounts) {
+  const testKnowledge = process.argv.includes('--knowledge')
+  const order = testKnowledge
+    ? accounts.toSorted((a, b) => Number(b.username === 'lead-c') - Number(a.username === 'lead-c'))
+    : accounts
+  for (const { username } of order) {
     const context = await browser.newContext()
     const page = await context.newPage()
     page.setDefaultTimeout(15000)
@@ -217,6 +287,7 @@ try {
       const { subject, idToken, accessToken } = await signIn(page, username)
       try {
         subjects.add(subject)
+        if (testKnowledge) await checkLibrary(username, accessToken)
         if (process.argv.includes('--accounts')) await checkAccount(username, accessToken)
         if (process.argv.includes('--api')) {
           await checkApi(accessToken, idToken, subject)

@@ -8,8 +8,11 @@ import java.util.UUID;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.jooq.DSLContext;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AccountService {
@@ -27,6 +30,22 @@ public class AccountService {
 
     public AccountService(DSLContext sql) {
         this.sql = sql;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public AccountProfile activate(String issuer, String subject) {
+        var account = findCurrent(issuer, subject)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
+        bind(sql, account.tenantId(), account.accountId());
+        return account;
+    }
+
+    // Both settings expire at commit or rollback, before Hikari reuses the connection.
+    static void bind(DSLContext sql, UUID tenantId, UUID accountId) {
+        sql.fetchOne("""
+                SELECT set_config('insurepulse.tenant_id', ?, true),
+                       set_config('insurepulse.account_id', ?, true)
+                """, tenantId.toString(), accountId.toString());
     }
 
     @Transactional(readOnly = true)

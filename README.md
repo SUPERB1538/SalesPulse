@@ -2,7 +2,7 @@
 
 **保脉 InsurePulse** 是面向保险销售团队的实时反馈助手。第一版面向单个部门，销售人员可记录客户反馈、确认 AI 提取的要点，并在权限范围内查询带出处的答案。
 
-**当前进度**　[W2 身份与权限](Docs/development/week-02.md) 已完成。四个 Keycloak 账号可在 React 工作台登录，查看团队、角色及按权限过滤的模拟跟进记录。首次准备或从 Day 3 升级演示数据时运行 `./Backend/Java/insurepulse-api/dev.ps1 run -SeedAccounts`。
+**当前进度**　[W3 Day 1 部门知识库](Docs/development/week-03.md) 已完成受控上传、MinIO 隔离存储、版本与权限查询。文档待扫描，暂不开放下载与检索。[W2 工作台](Docs/development/week-02.md) 仍可使用四个 Keycloak 账号登录。首次准备或从 W2 升级演示数据时运行 `./Backend/Java/insurepulse-api/dev.ps1 run -SeedAccounts`。
 
 ## 启动本地基础设施
 
@@ -19,7 +19,7 @@ docker compose ps
 
 在仓库根目录运行 `.\Backend\Java\insurepulse-api\dev.ps1 run`。启动前确保 PostgreSQL 和 Redis 已就绪。默认访问 [健康检查](http://127.0.0.1:8080/actuator/health) 和 [Swagger UI](http://127.0.0.1:8080/swagger-ui/index.html)。
 
-运行 `.\Backend\Java\insurepulse-api\dev.ps1 verify` 可执行真实数据库集成测试并打包。详见[后端运行与测试说明](Docs/development/environment.md#java-后端)。
+运行 `.\Backend\Java\insurepulse-api\dev.ps1 verify` 可执行真实数据库与 MinIO 集成测试并打包，需同时启动 MinIO。详见[后端运行与测试说明](Docs/development/environment.md#java-后端)。
 
 ## 启动 Python AI 和 Worker
 

@@ -37,6 +37,11 @@ public class SecurityConfiguration {
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/identity", "/api/v1/auth/me",
                                 "/api/v1/access/records", "/api/v1/access/records/{id}").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/knowledge-bases",
+                                "/api/v1/knowledge-bases/{baseId}/documents",
+                                "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/knowledge-bases/{baseId}/documents",
+                                "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()))
                 .build();

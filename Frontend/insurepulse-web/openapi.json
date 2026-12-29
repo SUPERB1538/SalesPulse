@@ -15,6 +15,310 @@
     }
   ],
   "paths": {
+    "/api/v1/knowledge-bases/{baseId}/documents": {
+      "get": {
+        "tags": [
+          "knowledge-controller"
+        ],
+        "summary": "列出可见文档的最新上传版本，每页最多 50 条",
+        "operationId": "knowledgeDocuments",
+        "parameters": [
+          {
+            "name": "baseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "可见条目",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Version"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "令牌缺失或无效"
+          },
+          "403": {
+            "description": "账户或操作未授权"
+          },
+          "404": {
+            "description": "资源不存在或不可见"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "knowledge-controller"
+        ],
+        "summary": "上传至隔离区并登记首版",
+        "operationId": "createDocument",
+        "parameters": [
+          {
+            "name": "baseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "已登记",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "文件名、文件或幂等键无效"
+          },
+          "401": {
+            "description": "令牌缺失或无效"
+          },
+          "403": {
+            "description": "账户或操作未授权"
+          },
+          "404": {
+            "description": "资源不存在或不可见"
+          },
+          "409": {
+            "description": "幂等键冲突"
+          },
+          "413": {
+            "description": "文件过大"
+          },
+          "415": {
+            "description": "文件类型不支持"
+          },
+          "503": {
+            "description": "隔离存储不可用"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions": {
+      "get": {
+        "tags": [
+          "knowledge-controller"
+        ],
+        "summary": "倒序列出文档版本，每页最多 50 条",
+        "operationId": "documentVersions",
+        "parameters": [
+          {
+            "name": "baseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "可见条目",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Version"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "令牌缺失或无效"
+          },
+          "403": {
+            "description": "账户或操作未授权"
+          },
+          "404": {
+            "description": "资源不存在或不可见"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "knowledge-controller"
+        ],
+        "summary": "为已有文档追加不可变版本",
+        "operationId": "appendDocumentVersion",
+        "parameters": [
+          {
+            "name": "baseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "已登记",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "文件名、文件或幂等键无效"
+          },
+          "401": {
+            "description": "令牌缺失或无效"
+          },
+          "403": {
+            "description": "账户或操作未授权"
+          },
+          "404": {
+            "description": "资源不存在或不可见"
+          },
+          "409": {
+            "description": "幂等键冲突"
+          },
+          "413": {
+            "description": "文件过大"
+          },
+          "415": {
+            "description": "文件类型不支持"
+          },
+          "503": {
+            "description": "隔离存储不可用"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/system/health": {
       "get": {
         "tags": [
@@ -44,6 +348,44 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/knowledge-bases": {
+      "get": {
+        "tags": [
+          "knowledge-controller"
+        ],
+        "summary": "列出当前账户可访问的部门知识库",
+        "operationId": "knowledgeBases",
+        "responses": {
+          "200": {
+            "description": "可见条目",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Library"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "令牌缺失或无效"
+          },
+          "403": {
+            "description": "账户或操作未授权"
+          },
+          "404": {
+            "description": "资源不存在或不可见"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/api/v1/auth/me": {
@@ -271,6 +613,49 @@
   },
   "components": {
     "schemas": {
+      "Version": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "documentId",
+          "filename",
+          "mediaType",
+          "sha256",
+          "sizeBytes",
+          "state",
+          "uploadedAt",
+          "version"
+        ]
+      },
       "Probe": {
         "type": "object",
         "properties": {
@@ -305,6 +690,35 @@
         "required": [
           "ai",
           "api"
+        ]
+      },
+      "Library": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classification": {
+            "type": "string"
+          },
+          "canUpload": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "canUpload",
+          "classification",
+          "departmentId",
+          "id",
+          "name"
         ]
       },
       "AccountProfile": {

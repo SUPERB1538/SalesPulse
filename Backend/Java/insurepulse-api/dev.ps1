@@ -10,7 +10,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $keys = @('POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PASSWORD', 'POSTGRES_PORT',
           'POSTGRES_HOST', 'REDIS_PASSWORD', 'REDIS_PORT', 'REDIS_HOST', 'API_PORT', 'AI_PORT',
-          'KEYCLOAK_PORT', 'KEYCLOAK_REALM', 'OIDC_ISSUER_URI', 'OIDC_AUDIENCE')
+          'KEYCLOAK_PORT', 'KEYCLOAK_REALM', 'OIDC_ISSUER_URI', 'OIDC_AUDIENCE',
+          'MINIO_API_PORT', 'MINIO_ENDPOINT', 'MINIO_DOCUMENT_BUCKET', 'MINIO_ROOT_USER',
+          'MINIO_ROOT_PASSWORD', 'MINIO_ACCESS_KEY', 'MINIO_SECRET_KEY')
 $saved = @{}
 foreach ($key in $keys + @('JAVA_HOME', 'Path', 'INSUREPULSE_INTEGRATION_TESTS', 'INSUREPULSE_LOCAL_SUBJECTS')) {
     $saved[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')

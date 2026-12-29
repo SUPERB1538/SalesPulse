@@ -33,28 +33,14 @@ public class RecordAccessService {
         this.accounts = accounts;
     }
 
-    private void authenticate(String issuer, String subject) {
-        var account = accounts.findCurrent(issuer, subject)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
-        bind(sql, account.tenantId(), account.accountId());
-    }
-
-    // Both settings expire at commit or rollback, before Hikari reuses the connection.
-    static void bind(DSLContext sql, UUID tenantId, UUID accountId) {
-        sql.fetchOne("""
-                SELECT set_config('insurepulse.tenant_id', ?, true),
-                       set_config('insurepulse.account_id', ?, true)
-                """, tenantId.toString(), accountId.toString());
-    }
-
     public List<Summary> list(String issuer, String subject) {
-        authenticate(issuer, subject);
+        accounts.activate(issuer, subject);
         return sql.fetch("SELECT r.id, r.title, a.display_name " + FROM_RECORD + " ORDER BY a.display_name, r.id")
                 .into(Summary.class);
     }
 
     public Detail detail(String issuer, String subject, UUID id) {
-        authenticate(issuer, subject);
+        accounts.activate(issuer, subject);
         return sql.fetchOptional("SELECT r.id, r.title, a.display_name, r.detail " + FROM_RECORD + " WHERE r.id = ?", id)
                 .map(row -> row.into(Detail.class))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

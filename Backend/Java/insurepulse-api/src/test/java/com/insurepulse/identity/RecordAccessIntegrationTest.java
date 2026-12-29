@@ -62,7 +62,7 @@ class RecordAccessIntegrationTest {
     }
 
     private void record(UUID id) {
-        RecordAccessService.bind(sql, tenant, id);
+        AccountService.bind(sql, tenant, id);
         sql.execute("""
                 INSERT INTO access_record (tenant_id, id, owner_membership_id, title, detail)
                 VALUES (?, ?, ?, 'Example', 'Private')
@@ -70,7 +70,7 @@ class RecordAccessIntegrationTest {
     }
 
     private List<UUID> visible(UUID actor) {
-        RecordAccessService.bind(sql, tenant, actor);
+        AccountService.bind(sql, tenant, actor);
         return sql.fetch("SELECT id FROM access_record").getValues(0, UUID.class);
     }
 
@@ -86,7 +86,7 @@ class RecordAccessIntegrationTest {
         assertThat(visible(b)).containsExactly(b);
         assertThat(visible(lead)).containsExactlyInAnyOrder(a, b);
         assertThat(visible(admin)).isEmpty();
-        RecordAccessService.bind(sql, UUID.randomUUID(), lead);
+        AccountService.bind(sql, UUID.randomUUID(), lead);
         assertThat(sql.fetch("SELECT * FROM access_record")).isEmpty();
     }
 
@@ -126,7 +126,7 @@ class RecordAccessIntegrationTest {
 
     @Test
     void noWritesOnBehalfOfAnotherAccount() {
-        RecordAccessService.bind(sql, tenant, a);
+        AccountService.bind(sql, tenant, a);
         assertThatThrownBy(() -> sql.execute("""
                 INSERT INTO access_record (tenant_id, owner_membership_id, title, detail)
                 VALUES (?, ?, 'Other', 'Other')

@@ -46,6 +46,7 @@ public class LocalAccountSeed implements ApplicationRunner {
     @Transactional
     public void run(ApplicationArguments args) {
         seedDirectory();
+        seedLibrary();
         example("sales-a", "517c09a8-b100-40a0-b001-000000000001", "家庭保障需求回访",
                 "客户希望在周五下午沟通家庭保障需求，届时确认预算和保障对象。");
         example("sales-b", "517c09a8-b100-40a0-b001-000000000002", "续保资料确认",
@@ -57,12 +58,44 @@ public class LocalAccountSeed implements ApplicationRunner {
                 SELECT a.tenant_id, a.id FROM account a JOIN organization o USING (tenant_id)
                 WHERE o.code = ? AND a.issuer = ? AND a.subject = ?
                 """, CODE, issuer, subjects.get(username).toString());
-        RecordAccessService.bind(sql, account.get("tenant_id", UUID.class), account.get("id", UUID.class));
+        AccountService.bind(sql, account.get("tenant_id", UUID.class), account.get("id", UUID.class));
         sql.execute("""
                 INSERT INTO access_record (tenant_id, id, owner_membership_id, title, detail)
                 SELECT tenant_id, ?, membership_id, ?, ? FROM current_reader
                 ON CONFLICT (tenant_id, id) DO NOTHING
                 """, UUID.fromString(id), title, detail);
+    }
+
+    private void seedLibrary() {
+        var lead = sql.fetchSingle("""
+                SELECT a.tenant_id, a.id, d.id AS dept FROM account a JOIN organization o USING (tenant_id)
+                JOIN department d USING (tenant_id)
+                WHERE o.code = ? AND d.code = 'sales' AND a.issuer = ? AND a.subject = ?
+                """, CODE, issuer, subjects.get("lead-c").toString());
+        UUID tenant = lead.get("tenant_id", UUID.class);
+        UUID base = UUID.fromString("517c09a8-b100-40a0-b003-000000000001");
+        // Do not undo local changes to actions or grants when the seed is run again.
+        if (sql.fetchOptional("SELECT 1 FROM knowledge_member WHERE tenant_id = ? AND base_id = ? LIMIT 1",
+                tenant, base).isPresent()) return;
+        AccountService.bind(sql, tenant, lead.get("id", UUID.class));
+        sql.execute("""
+                INSERT INTO role_action VALUES (?, 'sales', 'knowledge.read'),
+                    (?, 'team_lead', 'knowledge.read'), (?, 'team_lead', 'knowledge.upload')
+                ON CONFLICT DO NOTHING
+                """, tenant, tenant, tenant);
+        int created = sql.execute("""
+                INSERT INTO knowledge_base (tenant_id, id, department_id, name)
+                VALUES (?, ?, ?, '销售部知识库') ON CONFLICT DO NOTHING
+                """, tenant, base, lead.get("dept", UUID.class));
+        if (created == 0) return; // Never re-grant a revoked membership on restart.
+        sql.execute("""
+                INSERT INTO knowledge_member (tenant_id, base_id, membership_id, can_upload)
+                SELECT a.tenant_id, ?, m.id, a.subject = ? FROM account a
+                JOIN team_membership m ON m.tenant_id = a.tenant_id AND m.account_id = a.id
+                WHERE a.tenant_id = ? AND a.issuer = ? AND a.subject IN (?, ?)
+                  AND tstzrange(m.valid_from, m.valid_until, '[)') @> CURRENT_TIMESTAMP
+                """, base, subjects.get("lead-c").toString(), tenant, issuer,
+                subjects.get("lead-c").toString(), subjects.get("sales-a").toString());
     }
 
     private void seedDirectory() {
