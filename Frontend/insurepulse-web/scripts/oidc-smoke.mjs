@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import {
-  accounts, audience, callback, clientId, credentials, issuer, web,
+  accounts, api, audience, callback, clientId, credentials, issuer, web,
 } from '../../../Deploy/config/local-oidc.mjs'
 
 const passwords = JSON.parse(readFileSync(credentials, 'utf8'))
@@ -67,6 +67,20 @@ unregistered.set('redirect_uri', web + '/not-registered')
 assert.equal((await get(oidc + '/auth?' + unregistered)).status, 400)
 console.log('Rejected missing/plain PKCE and unregistered redirect URI.')
 
+async function checkApi(accessToken, idToken, subject) {
+  const endpoint = api + '/api/v1/auth/identity'
+  const request = token => fetch(endpoint, {
+    headers: token ? { Authorization: 'Bearer ' + token } : {},
+    redirect: 'error', signal: AbortSignal.timeout(10000),
+  })
+  assert.equal((await request()).status, 401, 'Expected 401 without credentials')
+  assert.equal((await request(idToken)).status, 401, 'Expected 401 for a Web ID token')
+  const response = await request(accessToken)
+  assert.equal(response.status, 200, 'API should accept the access token')
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await response.json(), { issuer, subject })
+}
+
 async function signIn(page, username) {
   const { params, verifier } = authorization()
   await page.goto(oidc + '/auth?' + params)
@@ -98,7 +112,7 @@ async function signIn(page, username) {
   assert.equal(access.azp, clientId)
   assert.equal(access.sub, id.sub)
   assert.ok(!access.resource_access?.['realm-management'])
-  return { subject: id.sub, idToken: tokens.id_token }
+  return { subject: id.sub, idToken: tokens.id_token, accessToken: tokens.access_token }
 }
 
 async function signOut(page, idToken) {
@@ -147,9 +161,16 @@ try {
     const page = await context.newPage()
     page.setDefaultTimeout(15000)
     try {
-      const { subject, idToken } = await signIn(page, username)
-      subjects.add(subject)
-      await signOut(page, idToken)
+      const { subject, idToken, accessToken } = await signIn(page, username)
+      try {
+        subjects.add(subject)
+        if (process.argv.includes('--api')) {
+          await checkApi(accessToken, idToken, subject)
+          console.log(username + ': API identity matched, missing and ID tokens rejected.')
+        }
+      } finally {
+        await signOut(page, idToken)
+      }
       console.log(username + ': S256 login, signed tokens and logout passed.')
     } finally {
       await context.close()

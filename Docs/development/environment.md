@@ -145,7 +145,7 @@ docker compose stop
 
 ## Java 后端
 
-后端是 [Backend/Java/insurepulse-api](../../Backend/Java/insurepulse-api) 下的独立 Maven 工程，使用 JDK 17、Spring Boot 4.2.1 和 Maven Wrapper 3.9.16。API 运行在宿主机。它只需要 PostgreSQL 和 Redis 在线，其他容器可以独立启停。
+后端是 [Backend/Java/insurepulse-api](../../Backend/Java/insurepulse-api) 下的独立 Maven 工程，使用 JDK 17、Spring Boot 4.2.1 和 Maven Wrapper 3.9.16。API 运行在宿主机。启动和集成测试需要 PostgreSQL 和 Redis。真实身份联调还需要 Keycloak，见 [W2 身份验收](week-02.md)。
 
 ### 在 PowerShell 中运行
 
@@ -160,7 +160,7 @@ docker compose up -d --wait postgres redis
 - `verify` 在随机本机端口运行集成测试，再生成可执行 JAR。测试使用配置指向的本地开发库，会执行待应用的迁移。事务测试只在当前事务内设置标记。
 - `run` 启动 API，按 Ctrl+C 停止。若 8080 已被占用，可以在当前终端指定另一个 `API_PORT`。
 - `package` 跳过集成测试，可在 PostgreSQL 和 Redis 未运行时打包。产物位于工程的 `target/insurepulse-api-0.1.0-SNAPSHOT.jar`。
-- 脚本只读取根目录 `.env` 中的 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、主机及端口变量。已设置的进程环境变量优先。请勿用生产凭据运行本地脚本。
+- 脚本只读取根目录 `.env` 中的 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、主机及端口变量，以及 `KEYCLOAK_REALM`、`OIDC_ISSUER_URI` 和 `OIDC_AUDIENCE`。已设置的进程环境变量优先。请勿用生产凭据运行本地脚本。
 
 在 IntelliJ IDEA 中打开 [pom.xml](../../Backend/Java/insurepulse-api/pom.xml)，选用 JDK 17 和 Maven Wrapper，运行 `com.insurepulse.InsurePulseApplication`。直接使用 IDE 或 JAR 启动时需自行提供上述环境变量。直接调用 Maven 时，将 `INSUREPULSE_INTEGRATION_TESTS` 设为 `true` 才会启用集成测试。
 
@@ -174,7 +174,7 @@ docker compose up -d --wait postgres redis
 | [Swagger UI](http://127.0.0.1:8080/swagger-ui/index.html) | 查看本地 API 文档 |
 | [OpenAPI JSON](http://127.0.0.1:8080/v3/api-docs) | 前端联调用的接口描述 |
 
-正常时三个健康端点均返回 HTTP 200 和 `UP`。只公开 Actuator 的健康端点，响应隐藏组件详情。当前尚无登录和销售反馈 API。
+正常时三个健康端点均返回 HTTP 200 和 `UP`。只公开 Actuator 的健康端点，响应隐藏组件详情。`GET /api/v1/auth/identity` 要求提供 Keycloak 访问令牌。匿名请求应返回 HTTP 401。
 
 ### 数据库约定
 

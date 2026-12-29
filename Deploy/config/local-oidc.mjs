@@ -14,6 +14,7 @@ if (realm !== 'insurepulse') throw new Error('Only the local insurepulse realm i
 export const server = origin('KEYCLOAK_PORT', 8081)
 export const issuer = server + '/realms/' + realm
 export const web = origin('WEB_PORT', 5173)
+export const api = origin('API_PORT', 8080)
 export const callback = web + '/auth/callback'
 export const clientId = 'insurepulse-web'
 export const audience = 'insurepulse-api'

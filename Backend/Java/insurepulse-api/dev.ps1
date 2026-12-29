@@ -8,7 +8,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $keys = @('POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PASSWORD', 'POSTGRES_PORT',
-          'POSTGRES_HOST', 'REDIS_PASSWORD', 'REDIS_PORT', 'REDIS_HOST', 'API_PORT', 'AI_PORT')
+          'POSTGRES_HOST', 'REDIS_PASSWORD', 'REDIS_PORT', 'REDIS_HOST', 'API_PORT', 'AI_PORT',
+          'KEYCLOAK_PORT', 'KEYCLOAK_REALM', 'OIDC_ISSUER_URI', 'OIDC_AUDIENCE')
 $saved = @{}
 foreach ($key in $keys + @('JAVA_HOME', 'Path', 'INSUREPULSE_INTEGRATION_TESTS')) {
     $saved[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')

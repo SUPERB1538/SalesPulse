@@ -23,6 +23,11 @@ spring:
       repositories:
         enabled: false
 
+insurepulse:
+  oidc:
+    issuer: ${OIDC_ISSUER_URI:http://127.0.0.1:${KEYCLOAK_PORT:8081}/realms/${KEYCLOAK_REALM:insurepulse}}
+    audience: ${OIDC_AUDIENCE:insurepulse-api}
+
 server:
   address: 127.0.0.1
   port: ${API_PORT:8080}

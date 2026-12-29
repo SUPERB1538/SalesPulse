@@ -5,7 +5,7 @@
 | 日期 | 任务 | 验收 |
 | --- | --- | --- |
 | Day 1 · 已完成 | Keycloak 业务域、OIDC 客户端、四个测试身份 | Chrome 完成授权码和 PKCE S256 登录、验签、退出，拒绝不合规请求 |
-| Day 2 | Spring Security 资源服务器 | 校验签名、签发者、受众和有效期，覆盖缺失、过期和错误受众令牌，保留健康检查 |
+| Day 2 · 已完成 | Spring Security 资源服务器 | 校验签名、签发者、受众和有效期，覆盖缺失、过期和错误受众令牌，保留健康检查 |
 | Day 3 | PostgreSQL 组织、部门、团队、账户、管理关系及角色 | Flyway 迁移、外键、复合唯一及检查约束，按签发者和主体关联四个身份，分开建模角色与数据范围 |
 | Day 4 | A0/A1、对象 ACL、RLS 和权限缓存设计 | 请求按事务设置身份，无身份默认拒绝，直接查询和 API 均不可越权。明确 Redis 权限键、版本、过期与失效机制 |
 | Day 5 | React 主界面、登录、退出和当前账户范围 | 四个账号逐一验收，验证两名销售互不可见、主管仅看直属团队、系统管理员默认无客户明细 |
@@ -48,4 +48,39 @@ pnpm --dir Frontend/insurepulse-web smoke:oidc
 
 使用 `127.0.0.1`，保持协议、域名、端口和路径一致。默认端口取自根目录 `.env` 中的 `KEYCLOAK_PORT` 和 `WEB_PORT`。已有域修改 Web 端口后，需在控制台同步来源和两条回调地址，再重新检查。这里的 HTTP、开发模式和本地测试账号只适用于本机。
 
-[浏览器验收脚本](../../Frontend/insurepulse-web/scripts/oidc-smoke.mjs)用临时空白页接收回调，真实访问 Keycloak 并在 Chrome 内交换授权码，检查 `state`、`nonce`、签名、签发者、受众、有效期和四个不同主体。退出后静默登录应返回 `login_required`。缺少 PKCE、使用 `plain` 或使用未登记的回调地址都应被拒绝。此项验收不覆盖 React 登录页面、Java 鉴权或数据隔离，这些列在本周后续任务中。
+[浏览器验收脚本](../../Frontend/insurepulse-web/scripts/oidc-smoke.mjs)用临时空白页接收回调，真实访问 Keycloak 并在 Chrome 内交换授权码，检查 `state`、`nonce`、签名、签发者、受众、有效期和四个不同主体。退出后静默登录应返回 `login_required`。缺少 PKCE、使用 `plain` 或使用未登记的回调地址都应被拒绝。此项验收不覆盖 React 登录页面、Java 鉴权或数据隔离，Java 鉴权见下文。
+
+## Day 2 复现
+
+在仓库根目录执行以下命令。先按 Day 1 准备本地测试账号和前端依赖。Java 集成测试使用临时 RSA 密钥和本机公钥端点，通过 HTTP 请求验证实际的 Spring Security 过滤器，独立于 Keycloak 中的测试数据。
+
+```powershell
+docker compose up -d --wait --wait-timeout 180 postgres redis keycloak
+.\Backend\Java\insurepulse-api\dev.ps1 verify
+pnpm --dir Frontend/insurepulse-web api:check --from-java
+pnpm --dir Frontend/insurepulse-web verify
+.\Backend\Java\insurepulse-api\dev.ps1 run
+```
+
+保持 Java API 运行，在另一个终端从仓库根目录执行以下命令。请留出 Web 端口供临时回调页使用。
+
+```powershell
+pnpm --dir Frontend/insurepulse-web smoke:identity
+```
+
+该命令用 Chrome 逐个登录四个账号。脚本将访问令牌送到本机 Java API，核对 `issuer` 和 `subject`，同时验证缺少令牌或使用 Web ID 令牌会返回 401。每个账号检查完毕后退出。用 Ctrl+C 停止前一个终端中的 Java API。
+
+### 身份接口
+
+`GET /api/v1/auth/identity` 通过 `Authorization: Bearer <access_token>` 接收访问令牌。响应只包含已验证的签发者和主体标识，不建立登录会话。Day 3 将以这两个字段关联业务账户。
+
+| 请求条件 | 预期结果 |
+| --- | --- |
+| Keycloak 签发、受众包含 `insurepulse-api`、在有效期内且主体非空的 Bearer 访问令牌 | 200，返回 `issuer` 和 `subject`，禁止缓存 |
+| 无令牌、格式错误、签名无效、签发者或受众不符、令牌类型错误、主体为空 | 401，携带 Bearer 认证提示 |
+| 缺少过期时间、已过期或尚未生效 | 401，按服务器时间检查，未设置时钟宽限期 |
+| 持有效令牌访问未开放的路径 | 403，默认拒绝 |
+
+Java 根据 `KEYCLOAK_PORT` 和 `KEYCLOAK_REALM` 生成默认签发者地址，按需从该地址下的 `/protocol/openid-connect/certs` 获取公钥。可用 `OIDC_ISSUER_URI` 和 `OIDC_AUDIENCE` 覆盖 Java 配置。本机联调复用 Day 1 的默认配置。
+
+既有健康检查和本地 Swagger 文档可匿名读取。当前接口仅验证登录身份。角色、数据范围和行级隔离将在 Day 3 和 Day 4 接入。
