@@ -237,6 +237,184 @@ class KnowledgeIntegrationTest {
         assertThat(sql.fetch("SELECT * FROM document_chunk")).isEmpty();
     }
 
+    @Autowired SearchQueue search;
+    @Autowired PublicationService releases;
+
+    private SearchQueue.Job index(UUID document) {
+        var vector = vectors.claim();
+        assertThat(vector.document()).isEqualTo(document);
+        assertThat(vectors.finish(vector.lease(), vector.model(), List.of(
+                new VectorQueue.Span(1, 2, 0, 4), new VectorQueue.Span(3, 3, 0, 3)))).isTrue();
+        sql.execute("UPDATE document_ingest SET search_after = '-infinity' WHERE tenant_id = ?", tenant);
+        var job = search.claim();
+        assertThat(job.document()).isEqualTo(document);
+        assertThat(job.chunks()).extracting(SearchQueue.Chunk::body).containsExactly("条件\n保障范围", "第二页");
+        return job;
+    }
+
+    private void ready(UUID document) {
+        var job = index(document);
+        var ids = job.chunks().stream().map(SearchQueue.Chunk::id).toList();
+        assertThat(search.finish(job.lease(), ids)).isTrue();
+        assertThat(search.finish(job.lease(), ids)).isFalse();
+        sql.fetchOne("SELECT set_config('insurepulse.dispatch', 'off', true)");
+    }
+
+    private void change(UUID who, UUID document, int version, String action) {
+        releases.change(issuer, who.toString(), base, document, version, action + version,
+                new PublicationService.Command(PublicationService.Action.valueOf(action), null));
+    }
+
+    private void grantReview(UUID document) {
+        sql.execute("INSERT INTO document_acl VALUES (?, ?, ?, 'allow')", tenant, document, reader);
+        sql.execute("INSERT INTO document_reviewer VALUES (?, ?, ?)", tenant, document, reader);
+    }
+
+    private void publish(UUID document, int version) {
+        change(owner, document, version, "SUBMIT");
+        change(reader, document, version, "APPROVE");
+        change(owner, document, version, "PUBLISH");
+    }
+
+    @Test
+    void incompleteOrExpiredReportsCannotReleaseText() {
+        var doc = parsed();
+        var job = index(doc);
+        assertThat(search.finish(job.lease(), List.of(job.chunks().get(0).id()))).isFalse();
+        sql.execute("UPDATE document_ingest SET search_after = '-infinity' WHERE tenant_id = ?", tenant);
+        var next = search.claim();
+        sql.execute("UPDATE document_ingest SET search_until = now() WHERE search_lease = ?", next.lease());
+        assertThat(search.finish(next.lease(), null)).isFalse();
+        var fresh = search.claim();
+        sql.execute("INSERT INTO document_acl VALUES (?, ?, ?, 'deny')", tenant, doc, owner);
+        assertThat(search.finish(fresh.lease(), job.chunks().stream().map(SearchQueue.Chunk::id).toList())).isFalse();
+        assertThat(sql.fetchSingle("SELECT search_state FROM document_ingest WHERE tenant_id = ?", tenant)
+                .get(0, String.class)).isEqualTo("FAILED");
+    }
+
+    @Test
+    void reviewRequiresAnIndependentAssignedReaderAndBothIndexes() {
+        var doc = parsed();
+        assertThatThrownBy(() -> change(owner, doc, 1, "SUBMIT")).isInstanceOf(ResponseStatusException.class);
+        ready(doc);
+        change(owner, doc, 1, "SUBMIT");
+        assertThat(releases.published(issuer, owner.toString(), base, null)).isEmpty();
+        assertThatThrownBy(() -> change(owner, doc, 1, "PUBLISH")).isInstanceOf(ResponseStatusException.class);
+        sql.execute("INSERT INTO document_reviewer VALUES (?, ?, ?)", tenant, doc, owner);
+        assertThatThrownBy(() -> change(owner, doc, 1, "APPROVE")).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> change(reader, doc, 1, "APPROVE")).isInstanceOf(ResponseStatusException.class);
+        grantReview(doc);
+        assertThat(releases.preview(issuer, reader.toString(), base, doc, 1, 0)).hasSize(2);
+        change(reader, doc, 1, "REJECT");
+        assertThatThrownBy(() -> change(owner, doc, 1, "PUBLISH")).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> releases.preview(issuer, reader.toString(), base, doc, 1, 0))
+                .isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
+    void publicationRechecksReviewAccessAndReaderDeny() {
+        var doc = parsed();
+        ready(doc);
+        grantReview(doc);
+        change(owner, doc, 1, "SUBMIT");
+        change(reader, doc, 1, "APPROVE");
+        sql.execute("DELETE FROM document_reviewer WHERE tenant_id = ?", tenant);
+        assertThatThrownBy(() -> change(owner, doc, 1, "PUBLISH")).isInstanceOf(ResponseStatusException.class);
+        sql.execute("INSERT INTO document_reviewer VALUES (?, ?, ?)", tenant, doc, reader);
+        change(owner, doc, 1, "PUBLISH");
+        change(owner, doc, 1, "PUBLISH");
+        assertThat(releases.resolve(issuer, reader.toString(), base, doc, 1, 1).body()).isEqualTo("条件\n保障范围");
+        sql.execute("INSERT INTO document_acl VALUES (?, ?, ?, 'deny')", tenant, doc, reader);
+        assertThat(releases.published(issuer, reader.toString(), base, null)).isEmpty();
+        assertThatThrownBy(() -> releases.resolve(issuer, reader.toString(), base, doc, 1, 1))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(404));
+        accounts.activate(issuer, owner.toString());
+        assertThat(sql.fetch("SELECT action FROM release_event")).hasSize(2);
+        assertThat(sql.execute("DELETE FROM release_event WHERE tenant_id = ?", tenant)).isZero();
+    }
+
+    @Test
+    void currentVersionSurvivesDraftAndSwitchesAtomicallyThenWithdraws() {
+        var doc = parsed();
+        ready(doc);
+        grantReview(doc);
+        publish(doc, 1);
+        upload(doc, "next", "新版本");
+        assertThat(releases.resolve(issuer, reader.toString(), base, doc, 1, 2).page()).isEqualTo(2);
+        sql.fetchOne("SELECT set_config('insurepulse.dispatch', 'on', true)");
+        sql.execute("""
+                UPDATE document_ingest SET available_at = '-infinity', vector_after = '-infinity'
+                WHERE tenant_id = ? AND version_no = 2
+                """, tenant);
+        var lease = queue.reserve();
+        assertThat(queue.scanned(lease.lease())).isTrue();
+        String parts = sql.fetchSingle("SELECT parts::text FROM document_ingest WHERE tenant_id = ? AND version_no = 1",
+                tenant).get(0, String.class);
+        assertThat(queue.finish(lease.lease(), "PARSED", parts)).isTrue();
+        ready(doc);
+        assertThat(releases.published(issuer, reader.toString(), base, null))
+                .extracting(PublicationService.Publication::version).containsExactly(1);
+        publish(doc, 2);
+        assertThat(releases.published(issuer, reader.toString(), base, null))
+                .extracting(PublicationService.Publication::version).containsExactly(2);
+        assertThatThrownBy(() -> releases.resolve(issuer, reader.toString(), base, doc, 1, 1))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThat(sql.fetchSingle("SELECT replaces FROM document_release WHERE version_no = 2")
+                .get(0, Integer.class)).isEqualTo(1);
+        change(owner, doc, 2, "WITHDRAW");
+        assertThat(releases.published(issuer, reader.toString(), base, null)).isEmpty();
+        assertThatThrownBy(() -> releases.resolve(issuer, reader.toString(), base, doc, 2, 1))
+                .isInstanceOf(ResponseStatusException.class);
+        sql.fetchOne("SELECT set_config('insurepulse.dispatch', 'on', true)");
+        sql.execute("UPDATE document_ingest SET search_after = '-infinity' WHERE tenant_id = ?", tenant);
+        for (int n = 0; n < 2; n++) {
+            var purge = search.claim();
+            assertThat(purge.purge()).isTrue();
+            assertThat(purge.document()).isEqualTo(doc);
+            assertThat(purge.chunks()).isEmpty();
+            assertThat(search.finish(purge.lease(), List.of())).isTrue();
+        }
+        assertThat(knowledge.versions(issuer, owner.toString(), base, doc, null)).hasSize(2);
+    }
+
+    @Test
+    void validUntilAndActionParticipateInIdempotency() {
+        var doc = parsed();
+        ready(doc);
+        grantReview(doc);
+        change(owner, doc, 1, "SUBMIT");
+        change(reader, doc, 1, "APPROVE");
+        var until = java.time.OffsetDateTime.now().plusDays(1).withNano(0);
+        var publish = new PublicationService.Command(PublicationService.Action.PUBLISH, until);
+        releases.change(issuer, owner.toString(), base, doc, 1, "publication", publish);
+        releases.change(issuer, owner.toString(), base, doc, 1, "publication", publish);
+        assertThat(releases.published(issuer, reader.toString(), base, null).get(0).validUntil().toInstant())
+                .isEqualTo(until.toInstant());
+        for (var conflict : List.of(new PublicationService.Command(PublicationService.Action.PUBLISH, until.plusDays(1)),
+                new PublicationService.Command(PublicationService.Action.WITHDRAW, null))) {
+            assertThatThrownBy(() -> releases.change(issuer, owner.toString(), base, doc, 1, "publication", conflict))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        }
+    }
+
+    @Test
+    void expiredPublicationIsHiddenBeforePhysicalCleanup() {
+        var doc = parsed();
+        ready(doc);
+        grantReview(doc);
+        publish(doc, 1);
+        sql.execute("""
+                UPDATE document_release SET valid_from = now() - interval '2 days', valid_until = now()
+                WHERE tenant_id = ?
+                """, tenant);
+        assertThat(releases.published(issuer, reader.toString(), base, null)).isEmpty();
+        assertThatThrownBy(() -> releases.resolve(issuer, owner.toString(), base, doc, 1, 1))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThat(knowledge.versions(issuer, owner.toString(), base, doc, null).get(0).releaseState())
+                .isEqualTo("EXPIRED");
+    }
+
     private String original(String key) throws Exception {
         try (var response = client.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
             return new String(response.readAllBytes(), StandardCharsets.UTF_8);

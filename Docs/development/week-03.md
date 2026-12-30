@@ -7,7 +7,7 @@
 | Day 1 已完成 | Java 受控上传、MinIO 隔离区、PostgreSQL 不可变版本、文档 ACL、列表 API | 两版原文可分别读回，重复请求不新增版本，未授权账户不可见 |
 | Day 2 已完成 | 接入扫描和受控任务领取，Python 解析 PDF、DOCX、TXT | 扫描失败不得解析，保留页码、段落、来源和版本 |
 | Day 3 已完成 | 分块、继承权限，BGE-M3 生成 1024 维向量，写入 Milvus HNSW | 语义召回可定位原文 |
-| Day 4 | OpenSearch BM25 + SmartCN，双索引完成确认、复核发布和版本切换 | 同一来源、版本和块 ID，过期、撤回、未授权结果不可用 |
+| Day 4 已完成 | OpenSearch BM25 + SmartCN，双索引完成确认、复核发布和版本切换 | 同一来源、版本和块 ID，过期、撤回、未授权结果不可用 |
 | Day 5 | React 上传与列表、获准原件下载、双路检索验收 | 登录上传一份脱敏说明书，两侧均可召回，越权或旧版本不可见 |
 
 ## Day 1 复现
@@ -167,3 +167,55 @@ pnpm --dir Frontend/insurepulse-web smoke:vectors
 | 保险保障有多长时间？ | demo.docx 保障期限 | 第 1–2 段，块 1 |
 
 错误租户、错误知识库、已被替代的版本没有返回结果。验证覆盖权限撤销、过期租约、重复回报、异常向量、部分写入和幂等重试。
+
+## Day 4 双索引与发布
+
+从 Day 3 的 `815c290` 继续。Java 启动后应用 [V7](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V7__dual_index_publication.sql)。已有 VECTORIZED 任务可直接领取，不必重新解析或加载模型。原有七项 Compose 服务不变。
+
+### 复现步骤
+
+先按 Day 1 至 Day 3 准备四个本机身份、服务凭据、OpenSearch CA、模型和 ClamAV。以下四个进程分别在独立终端运行。只补建已有向量的全文索引时，运行 Java 和 search 即可。
+
+```powershell
+.\Backend\Java\insurepulse-api\dev.ps1 run
+.\Backend\Python\dev.ps1 worker
+.\Backend\Python\dev.ps1 vectors
+.\Backend\Python\dev.ps1 search
+```
+
+另开终端运行以下本机验收。保留 5173 给 Chrome 回调。已有 Day 2 样例时也可回归 `smoke:ingest` 和 `smoke:vectors`。
+
+```powershell
+.\Backend\Java\insurepulse-api\dev.ps1 verify
+.\Backend\Python\dev.ps1 verify
+pnpm --dir Frontend/insurepulse-web api:check --from-java
+pnpm --dir Frontend/insurepulse-web verify
+pnpm --dir Frontend/insurepulse-web smoke:release
+```
+
+[验收脚本](../../Frontend/insurepulse-web/scripts/release-smoke.mjs) 仅用于本机合成数据。每次由主管上传新的 `release-test.txt`，用 Docker 中的本机 PostgreSQL 管理身份为销售 A 准备该文档的临时 ACL 和复核指派。授权限定本次随机请求键、文件名和文档 ID，读取许可五分钟后失效。脚本结束时移除这两项授权。业务操作均用各自的 Keycloak 令牌走 Java。验收后保留两版原件、历史和审计，清理两个检索索引中的测试分块。
+
+### 处理和授权
+
+1. [SearchQueue](../../Backend/Java/insurepulse-api/src/main/java/com/insurepulse/knowledge/SearchQueue.java) 使用五分钟租约。服务凭据和回报方式沿用 Day 3，内部路径改为 `/internal/v1/ingest/search`。Java 在领取和完成时重查上传授权、文档和版本，返回 PostgreSQL 保存的分块及页段定位。
+2. [全文 Worker](../../Backend/Python/insurepulse-worker/src/insurepulse_worker/search.py) 使用索引 `insurepulse_documents_smartcn_v1`，正文按 SmartCN 分词并使用 BM25。按版本核对 Milvus 数量和每块元数据，再用相同 ID 批量写入 OpenSearch，刷新后逐块读回比对正文和定位。缺块、错位、部分失败或额外记录均不确认。写入失败延迟 30 秒重试，最多五次。放弃后清理该版本的派生数据，排障后可追加新版本重新处理。清理失败继续重试。
+3. 历史接口分别返回 `state`、`vectorState`、`searchState`、`releaseState`。仅双侧确认且仍为最新上传版的 READY 草稿可送审。复核账户须有有效部门库成员资格、读取动作、文档 ACL 和 `document_reviewer` 指派。指派由受信任的管理流程预置，普通读者不能自授。所有者不能复核自己的文档。发布时再次检查复核资格。
+4. 发布立即生效，可选截止时间。Java 在同一事务内替换旧版、记录替代关系和审计事件。上传新草稿不会遮住当前发布版。拒绝、撤回、到期或替换后立即阻断引用，Worker 按租户、文档和版本清理两侧数据。需要恢复旧内容时，作为新版本重新提交和复核。
+5. 检索前只采用当前账户的发布版本清单。Milvus 和 OpenSearch 均按租户、库、模型及文档与版本配对过滤。返回定位标识，展示前根据当前登录身份从 PostgreSQL 重新读取正文。普通历史列表可见不等于可以引用。本阶段处理部门文档，不开放正式 FAQ 发布、问答生成或定时发布。
+
+### API
+
+以下路径相对 `/api/v1/knowledge-bases/{baseId}`。版本前缀为 `/documents/{documentId}/versions/{version}`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/published?after={documentId}` | 可检索版本清单，每页最多 50 份。首次省略游标 |
+| GET | 版本前缀 + `/review?after=0` | 指定复核人预览待审内容，按分块序号分页，每页最多 50 块 |
+| POST | 版本前缀 + `/release` | 携带 Idempotency-Key，JSON 例子为 `{"action":"SUBMIT"}`。成功或相同重试返回 204，状态或键冲突返回 409 |
+| GET | 版本前缀 + `/chunks/{ordinal}` | 读取生效版本的分块、页码、段号和偏移，不可见或已失效返回 404 |
+
+所有者须保有上传权限，可执行 SUBMIT、PUBLISH、WITHDRAW。指定复核人可执行 APPROVE、REJECT。仅 PUBLISH 可附带 ISO 8601 时间 `validUntil`，须晚于发布时间，到期时刻起不可引用。发布事件记录在 `release_event`。
+
+### 本机验收结果
+
+四份已有样例共六个分块通过双索引核对。独立合成文档从“保障期限为一年”切换到“保障期限为两年”，两次均由 BM25 和 BGE-M3 命中同一版本与分块。自审、未复核发布、读取被替代或已撤回的块均被拒绝。撤回后两版索引都清理完成。Java 集成测试另覆盖授权到期、显式拒绝、复核资格撤销、过期租约和幂等冲突。

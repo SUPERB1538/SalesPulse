@@ -41,11 +41,22 @@ def main() -> None:
     parser.add_argument(
         "--vector-once", action="store_true", help="Poll for one parsed document"
     )
+    parser.add_argument(
+        "--search", action="store_true", help="Maintain both document indexes"
+    )
+    parser.add_argument(
+        "--search-once", action="store_true", help="Poll for one index job"
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     stop = Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
+    if args.search or args.search_once:
+        from .search import run_search
+
+        run_search(stop, args.search_once)
+        return
     if args.vectors or args.vector_once:
         from .vectors import run_vectors
 

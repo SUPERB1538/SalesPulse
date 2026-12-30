@@ -36,21 +36,23 @@ def check_milvus(settings: SearchSettings) -> bool:
         return isinstance(client.list_collections(timeout=TIMEOUT), list)
 
 
+def open_search(settings: SearchSettings, timeout=TIMEOUT):
+    return OpenSearch(
+        hosts=[{"host": "127.0.0.1", "port": settings.opensearch_port}],
+        http_auth=(
+            "admin",
+            settings.opensearch_admin_password.get_secret_value(),
+        ),
+        use_ssl=True,
+        verify_certs=True,
+        ca_certs=str(settings.opensearch_ca_file),
+        timeout=timeout,
+        max_retries=0,
+    )
+
+
 def check_opensearch(settings: SearchSettings) -> bool:
-    with closing(
-        OpenSearch(
-            hosts=[{"host": "127.0.0.1", "port": settings.opensearch_port}],
-            http_auth=(
-                "admin",
-                settings.opensearch_admin_password.get_secret_value(),
-            ),
-            use_ssl=True,
-            verify_certs=True,
-            ca_certs=str(settings.opensearch_ca_file),
-            timeout=TIMEOUT,
-            max_retries=0,
-        )
-    ) as client:
+    with closing(open_search(settings)) as client:
         if client.cluster.health()["status"] not in ("green", "yellow"):
             return False
         result = client.indices.analyze(

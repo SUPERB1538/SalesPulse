@@ -17,6 +17,7 @@
     "smoke:oidc": "node scripts/oidc-smoke.mjs",
     "smoke:identity": "node scripts/oidc-smoke.mjs --api",
     "smoke:accounts": "node scripts/oidc-smoke.mjs --api --accounts",
+    "smoke:release": "node scripts/oidc-smoke.mjs --api --accounts --knowledge --release",
     "smoke:vectors": "node scripts/oidc-smoke.mjs --api --accounts --knowledge --vectors",
     "smoke:ingest": "node scripts/oidc-smoke.mjs --api --accounts --knowledge --ingest",
     "smoke:knowledge": "node scripts/oidc-smoke.mjs --api --accounts --knowledge",

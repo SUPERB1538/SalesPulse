@@ -38,7 +38,9 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, "/internal/v1/ingest/claim",
                                 "/internal/v1/ingest/{lease}/result",
                                 "/internal/v1/ingest/vectors/claim", "/internal/v1/ingest/vectors/{lease}/result",
-                                "/internal/v1/ingest/vectors/{lease}/retry")
+                                "/internal/v1/ingest/vectors/{lease}/retry",
+                                "/internal/v1/ingest/search/claim", "/internal/v1/ingest/search/{lease}/result",
+                                "/internal/v1/ingest/search/{lease}/retry")
                         .access((authentication, context) -> {
                             String value = context.getRequest().getHeader("X-Worker-Key");
                             return new AuthorizationDecision(expected.length >= 32 && value != null
@@ -65,8 +67,12 @@ public class SecurityConfiguration {
                                 "/api/v1/access/records", "/api/v1/access/records/{id}").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/knowledge-bases",
                                 "/api/v1/knowledge-bases/{baseId}/documents",
+                                "/api/v1/knowledge-bases/{baseId}/published",
+                                "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/chunks/{ordinal}",
+                                "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/review",
                                 "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/knowledge-bases/{baseId}/documents",
+                                "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/release",
                                 "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()))

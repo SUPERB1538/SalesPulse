@@ -155,6 +155,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/chunks/{ordinal}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 重新验证权限和发布状态并读取引用 */
+        get: operations["resolvePassage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 提交复核、通过、拒绝、发布或撤回指定版本 */
+        post: operations["changeRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 指定复核人预览待审版本，每页最多 50 块 */
+        get: operations["reviewPassages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge-bases/{baseId}/published": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出可检索的当前生效版本，每页最多 50 条 */
+        get: operations["publishedVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/health": {
         parameters: {
             query?: never;
@@ -198,6 +266,12 @@ export interface components {
             /** Format: uuid */
             tenantId: string;
         };
+        Command: {
+            /** @enum {string} */
+            action: "SUBMIT" | "APPROVE" | "REJECT" | "PUBLISH" | "WITHDRAW";
+            /** Format: date-time */
+            validUntil?: string;
+        };
         Detail: {
             detail: string;
             /** Format: uuid */
@@ -222,11 +296,36 @@ export interface components {
             href?: string;
             templated?: boolean;
         };
+        Passage: {
+            body?: string;
+            chunkId?: string;
+            /** Format: int32 */
+            endOffset?: number;
+            /** Format: int32 */
+            firstParagraph?: number;
+            /** Format: int32 */
+            lastParagraph?: number;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            startOffset?: number;
+        };
         Probe: {
             /** Format: int64 */
             latencyMs: number;
             /** @enum {string} */
             status: "UP" | "DOWN" | "UNREACHABLE";
+        };
+        Publication: {
+            /** Format: uuid */
+            documentId?: string;
+            filename?: string;
+            /** Format: date-time */
+            validFrom?: string;
+            /** Format: date-time */
+            validUntil?: string;
+            /** Format: int32 */
+            version?: number;
         };
         Summary: {
             /** Format: uuid */
@@ -243,12 +342,15 @@ export interface components {
             documentId: string;
             filename: string;
             mediaType: string;
+            releaseState: string;
+            searchState: string;
             sha256: string;
             /** Format: int64 */
             sizeBytes: number;
             state: string;
             /** Format: date-time */
             uploadedAt: string;
+            vectorState: string;
             /** Format: int32 */
             version: number;
         };
@@ -759,6 +861,109 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    resolvePassage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                baseId: string;
+                documentId: string;
+                ordinal: number;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Passage"];
+                };
+            };
+        };
+    };
+    changeRelease: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                baseId: string;
+                documentId: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Command"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reviewPassages: {
+        parameters: {
+            query?: {
+                after?: number;
+            };
+            header?: never;
+            path: {
+                baseId: string;
+                documentId: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Passage"][];
+                };
+            };
+        };
+    };
+    publishedVersions: {
+        parameters: {
+            query?: {
+                after?: string;
+            };
+            header?: never;
+            path: {
+                baseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Publication"][];
+                };
             };
         };
     };

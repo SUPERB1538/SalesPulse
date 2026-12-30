@@ -2,7 +2,7 @@
 
 **保脉 InsurePulse** 是面向保险销售团队的实时反馈助手。第一版面向单个部门，销售人员可记录客户反馈、确认 AI 提取的要点，并在权限范围内查询带出处的答案。
 
-**当前进度**　[W3 Day 3 部门知识库](Docs/development/week-03.md) 已支持受控上传、文档版本与权限查询、病毒扫描、PDF/DOCX/TXT 解析、分块和 BGE-M3 向量入库。Milvus 已可用于授权样例验收，全文索引与发布流程尚未接入。[W2 工作台](Docs/development/week-02.md) 仍可使用四个 Keycloak 账号登录。首次准备或从 W2 升级演示数据时运行 `./Backend/Java/insurepulse-api/dev.ps1 run -SeedAccounts`。
+**当前进度**　[W3 Day 4 部门知识库](Docs/development/week-03.md) 已支持受控上传、版本与权限查询、病毒扫描、PDF/DOCX/TXT 解析、分块、Milvus 向量检索和 OpenSearch 中文全文检索。双索引核对完成后，可提交独立复核、发布、切换版本和撤回。[W2 工作台](Docs/development/week-02.md) 仍可使用四个 Keycloak 账号登录。首次准备或从 W2 升级演示数据时运行 `./Backend/Java/insurepulse-api/dev.ps1 run -SeedAccounts`。
 
 ## 启动本地基础设施
 
@@ -33,7 +33,7 @@ docker compose ps
 .\Backend\Python\dev.ps1 worker
 ```
 
-查看 [AI 就绪状态](http://127.0.0.1:8000/health/readiness) 或 [API 文档](http://127.0.0.1:8000/docs)。Worker 在后台检查检索依赖并领取扫描通过的文档，不占用 HTTP 端口。首次运行或从 Day 1 升级时，按 [W3 扫描与解析](Docs/development/week-03.md#day-2-扫描任务领取与解析) 配置本机扫描器和服务凭据。向量化时先执行 `./Backend/Python/dev.ps1 model`，再单独运行 `./Backend/Python/dev.ps1 vectors`。更多说明见 [Python 开发与测试](Docs/development/environment.md#python-ai-与-worker)。
+查看 [AI 就绪状态](http://127.0.0.1:8000/health/readiness) 或 [API 文档](http://127.0.0.1:8000/docs)。Worker 在后台检查检索依赖并领取扫描通过的文档，不占用 HTTP 端口。首次运行或从 Day 1 升级时，按 [W3 扫描与解析](Docs/development/week-03.md#day-2-扫描任务领取与解析) 配置本机扫描器和服务凭据。向量化时先执行 `./Backend/Python/dev.ps1 model`，再单独运行 `./Backend/Python/dev.ps1 vectors`。另开终端执行 `./Backend/Python/dev.ps1 search`，按 [Day 4 验收说明](Docs/development/week-03.md#day-4-双索引与发布) 验证发布和撤回。更多说明见 [Python 开发与测试](Docs/development/environment.md#python-ai-与-worker)。
 
 ## 启动 React 前端
 

@@ -211,6 +211,7 @@ docker compose up -d --wait --wait-timeout 180 milvus opensearch
 - [就绪检查](http://127.0.0.1:8000/health/readiness) 使用 PyMilvus 列出集合，使用 opensearch-py 检查集群状态和 SmartCN 中文分词。空集合允许通过。两个依赖均可用时返回 HTTP 200 和 `{"status":"UP","milvus":true,"opensearch":true}`，否则返回 HTTP 503 和各自的可用状态。
 - [Swagger UI](http://127.0.0.1:8000/docs) 和 [OpenAPI JSON](http://127.0.0.1:8000/openapi.json) 描述当前健康检查接口。AI 只绑定本机，业务请求后续通过 Java API 进入。
 - Worker 不监听 HTTP 端口。启动后立即检查依赖，正常时每 30 秒检查一次，故障时每 5 秒重试。同时从本机 Java 领取已通过扫描的文档，解析后回报。需准备 `INGEST_WORKER_PASSWORD` 和本机 ClamAV，详见 [W3 Day 2](week-03.md#day-2-扫描任务领取与解析)。单次轮询使用 `./Backend/Python/dev.ps1 ingest-once`。向量任务另用 `./Backend/Python/dev.ps1 vectors`，模型准备和语义检索验收见 [W3 Day 3](week-03.md#day-3-分块bge-m3-与-milvus)。
+- `./Backend/Python/dev.ps1 search` 处理全文索引、双侧核对和失效版本清理。单次领取用 `search-once`。依赖 Java API、Milvus 与启用 SmartCN 的 OpenSearch。发布和撤回测试见 [W3 Day 4](week-03.md#day-4-双索引与发布)。
 
 | 验证命令 | 范围 |
 | --- | --- |

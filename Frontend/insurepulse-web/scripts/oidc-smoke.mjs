@@ -185,7 +185,7 @@ async function checkLibrary(username, token) {
     assert.ok(['PENDING_SCAN', 'SCANNING', 'PARSING', 'PARSED', 'SUPERSEDED'].includes(created.state))
     assert.ok(!('objectKey' in created || 'bucket' in created))
     sampleDocument = created.documentId
-    const immutable = ({ state, ...fields }) => fields
+    const immutable = ({ state, vectorState, searchState, releaseState, ...fields }) => fields
     assert.deepEqual(immutable(await retry.json()), immutable(created))
     assert.equal((await request(documents, 'w3-invalid', '\u0000')).status, 415)
     assert.equal((await request(documents, 'w3-empty', '')).status, 400)
@@ -327,6 +327,20 @@ try {
         subjects.add(subject)
         if (process.argv.includes('--accounts')) await checkAccount(username, accessToken)
         if (testKnowledge) await checkLibrary(username, accessToken)
+        if (username === 'lead-c' && process.argv.includes('--release')) {
+          const { checkRelease } = await import('./release-smoke.mjs')
+          const reviewer = await browser.newPage()
+          try {
+            const sales = await signIn(reviewer, 'sales-a')
+            try {
+              await checkRelease(accessToken, sales.accessToken, profiles.get(username))
+            } finally {
+              await signOut(reviewer, sales.idToken)
+            }
+          } finally {
+            await reviewer.close()
+          }
+        }
         if (process.argv.includes('--api')) {
           await checkApi(accessToken, idToken, subject)
           console.log(username + ': API identity matched, missing and ID tokens rejected.')

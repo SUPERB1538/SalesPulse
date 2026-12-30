@@ -21,9 +21,10 @@ public class KnowledgeService {
     public record Library(UUID id, String name, UUID departmentId, String classification, boolean canUpload) {}
 
     @Schema(requiredProperties = {"documentId", "version", "filename", "mediaType", "sizeBytes", "sha256",
-            "uploadedAt", "state"})
+            "uploadedAt", "state", "vectorState", "searchState", "releaseState"})
     public record Version(UUID documentId, int version, String filename, String mediaType, long sizeBytes,
-                          String sha256, OffsetDateTime uploadedAt, String state) {}
+                          String sha256, OffsetDateTime uploadedAt, String state, String vectorState,
+                          String searchState, String releaseState) {}
 
     private static final String LIBRARIES = """
             SELECT k.id, k.name, k.department_id, k.classification, x.can_upload
@@ -31,8 +32,11 @@ public class KnowledgeService {
             """;
     private static final String VERSIONS = """
             SELECT v.document_id, v.version_no, v.filename, v.media_type, v.size_bytes, v.sha256,
-                   v.uploaded_at, i.state
+                   v.uploaded_at, i.state, i.vector_state, i.search_state,
+                   CASE WHEN r.status = 'PUBLISHED' AND r.valid_until <= statement_timestamp() THEN 'EXPIRED'
+                        ELSE coalesce(r.status, 'DRAFT') END AS release_state
             FROM document_version v JOIN document_ingest i USING (tenant_id, document_id, version_no)
+            LEFT JOIN document_release r USING (tenant_id, document_id, version_no)
             JOIN document d ON d.tenant_id = v.tenant_id AND d.id = v.document_id
             """;
 

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('sync', 'ai', 'worker', 'ingest-once', 'model', 'vectors', 'vector-once', 'check', 'test', 'verify')]
+    [ValidateSet('sync', 'ai', 'worker', 'ingest-once', 'model', 'vectors', 'vector-once', 'search', 'search-once', 'check', 'test', 'verify')]
     [string]$Action
 )
 
@@ -50,6 +50,9 @@ switch ($Action) {
     'model' { Invoke-ProjectUv 'insurepulse-worker' @('run', '--locked', '-m', 'insurepulse_worker.embedding') }
     { $_ -in 'vectors', 'vector-once' } {
         Invoke-ProjectUv 'insurepulse-worker' @('run', '--locked', '--extra', 'vector', 'insurepulse-worker', "--$Action")
+    }
+    { $_ -in 'search', 'search-once' } {
+        Invoke-ProjectUv 'insurepulse-worker' @('run', '--locked', 'insurepulse-worker', "--$Action")
     }
     'worker' { Invoke-ProjectUv 'insurepulse-worker' @('run', '--locked', 'insurepulse-worker') }
     { $_ -in 'check', 'verify' } {
