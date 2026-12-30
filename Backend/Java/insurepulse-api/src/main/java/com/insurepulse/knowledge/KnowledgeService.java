@@ -21,10 +21,11 @@ public class KnowledgeService {
     public record Library(UUID id, String name, UUID departmentId, String classification, boolean canUpload) {}
 
     @Schema(requiredProperties = {"documentId", "version", "filename", "mediaType", "sizeBytes", "sha256",
-            "uploadedAt", "state", "vectorState", "searchState", "releaseState"})
+            "uploadedAt", "state", "vectorState", "searchState", "releaseState", "canManage", "canReview", "canDownload"})
     public record Version(UUID documentId, int version, String filename, String mediaType, long sizeBytes,
                           String sha256, OffsetDateTime uploadedAt, String state, String vectorState,
-                          String searchState, String releaseState) {}
+                          String searchState, String releaseState, boolean canManage, boolean canReview,
+                          boolean canDownload, Integer publishedVersion) {}
 
     private static final String LIBRARIES = """
             SELECT k.id, k.name, k.department_id, k.classification, x.can_upload
@@ -34,10 +35,19 @@ public class KnowledgeService {
             SELECT v.document_id, v.version_no, v.filename, v.media_type, v.size_bytes, v.sha256,
                    v.uploaded_at, i.state, i.vector_state, i.search_state,
                    CASE WHEN r.status = 'PUBLISHED' AND r.valid_until <= statement_timestamp() THEN 'EXPIRED'
-                        ELSE coalesce(r.status, 'DRAFT') END AS release_state
+                        ELSE coalesce(r.status, 'DRAFT') END AS release_state,
+                   a.can_upload AND d.owner_id = a.account_id AS can_manage,
+                   a.account_id <> d.owner_id AND EXISTS (
+                       SELECT FROM document_reviewer x WHERE x.tenant_id = d.tenant_id
+                         AND x.document_id = d.id AND x.account_id = a.account_id) AS can_review,
+                   EXISTS (SELECT FROM downloadable_version x WHERE x.tenant_id = v.tenant_id
+                       AND x.document_id = v.document_id AND x.version_no = v.version_no) AS can_download,
+                   (SELECT p.version_no FROM published_version p
+                       WHERE p.tenant_id = v.tenant_id AND p.document_id = v.document_id) AS published_version
             FROM document_version v JOIN document_ingest i USING (tenant_id, document_id, version_no)
             LEFT JOIN document_release r USING (tenant_id, document_id, version_no)
             JOIN document d ON d.tenant_id = v.tenant_id AND d.id = v.document_id
+            JOIN knowledge_access a ON a.tenant_id = d.tenant_id AND a.base_id = d.base_id
             """;
 
     private final DSLContext sql;

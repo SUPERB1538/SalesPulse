@@ -80,9 +80,10 @@ public class LocalAccountSeed implements ApplicationRunner {
         AccountService.bind(sql, tenant, lead.get("id", UUID.class));
         sql.execute("""
                 INSERT INTO role_action VALUES (?, 'sales', 'knowledge.read'),
-                    (?, 'team_lead', 'knowledge.read'), (?, 'team_lead', 'knowledge.upload')
+                    (?, 'team_lead', 'knowledge.read'), (?, 'team_lead', 'knowledge.upload'),
+                    (?, 'team_lead', 'knowledge.download')
                 ON CONFLICT DO NOTHING
-                """, tenant, tenant, tenant);
+                """, tenant, tenant, tenant, tenant);
         int created = sql.execute("""
                 INSERT INTO knowledge_base (tenant_id, id, department_id, name)
                 VALUES (?, ?, ?, '销售部知识库') ON CONFLICT DO NOTHING

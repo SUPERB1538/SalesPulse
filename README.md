@@ -2,7 +2,7 @@
 
 **保脉 InsurePulse** 是面向保险销售团队的实时反馈助手。第一版面向单个部门，销售人员可记录客户反馈、确认 AI 提取的要点，并在权限范围内查询带出处的答案。
 
-**当前进度**　[W3 Day 4 部门知识库](Docs/development/week-03.md) 已支持受控上传、版本与权限查询、病毒扫描、PDF/DOCX/TXT 解析、分块、Milvus 向量检索和 OpenSearch 中文全文检索。双索引核对完成后，可提交独立复核、发布、切换版本和撤回。[W2 工作台](Docs/development/week-02.md) 仍可使用四个 Keycloak 账号登录。首次准备或从 W2 升级演示数据时运行 `./Backend/Java/insurepulse-api/dev.ps1 run -SeedAccounts`。
+**当前进度**　[W3 Day 5 部门知识库](Docs/development/week-03.md) 已支持受控上传、版本与权限查询、病毒扫描、PDF/DOCX/TXT 解析、分块、Milvus 向量检索和 OpenSearch 中文全文检索。在工作台可以上传、查阅版本历史、提交独立复核、发布、撤回以及下载获准的生效版原件。[W2 工作台](Docs/development/week-02.md) 仍可使用四个 Keycloak 账号登录。首次准备或从 W2 升级演示数据时运行 `./Backend/Java/insurepulse-api/dev.ps1 run -SeedAccounts`。
 
 ## 启动本地基础设施
 
@@ -44,7 +44,7 @@ pnpm --dir Frontend/insurepulse-web install --frozen-lockfile
 pnpm --dir Frontend/insurepulse-web dev
 ```
 
-打开[工作台](http://127.0.0.1:5173/)使用企业账号登录。进入[服务监控](http://127.0.0.1:5173/monitor)查看三端状态和本次会话记录。运行 `pnpm --dir Frontend/insurepulse-web verify` 验证契约、单元测试、类型及构建。详见[三端联调与 CI](Docs/development/environment.md#react-前端与三端联调)。
+打开[工作台](http://127.0.0.1:5173/)使用企业账号登录。选择[部门知识库](http://127.0.0.1:5173/knowledge)管理资料，详见 [W3 整周验收](Docs/development/week-03.md#day-5-知识库页面与原件下载)。进入[服务监控](http://127.0.0.1:5173/monitor)查看三端状态和本次会话记录。运行 `pnpm --dir Frontend/insurepulse-web verify` 验证契约、单元测试、类型及构建。详见[三端联调与 CI](Docs/development/environment.md#react-前端与三端联调)。
 
 ## MVP 范围
 

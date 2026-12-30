@@ -8,7 +8,7 @@
 | Day 2 已完成 | 接入扫描和受控任务领取，Python 解析 PDF、DOCX、TXT | 扫描失败不得解析，保留页码、段落、来源和版本 |
 | Day 3 已完成 | 分块、继承权限，BGE-M3 生成 1024 维向量，写入 Milvus HNSW | 语义召回可定位原文 |
 | Day 4 已完成 | OpenSearch BM25 + SmartCN，双索引完成确认、复核发布和版本切换 | 同一来源、版本和块 ID，过期、撤回、未授权结果不可用 |
-| Day 5 | React 上传与列表、获准原件下载、双路检索验收 | 登录上传一份脱敏说明书，两侧均可召回，越权或旧版本不可见 |
+| Day 5 已完成 | React 上传与列表、获准原件下载、双路检索验收 | 登录上传一份脱敏说明书，两侧均可召回，越权或旧版本不可见 |
 
 ## Day 1 复现
 
@@ -219,3 +219,45 @@ pnpm --dir Frontend/insurepulse-web smoke:release
 ### 本机验收结果
 
 四份已有样例共六个分块通过双索引核对。独立合成文档从“保障期限为一年”切换到“保障期限为两年”，两次均由 BM25 和 BGE-M3 命中同一版本与分块。自审、未复核发布、读取被替代或已撤回的块均被拒绝。撤回后两版索引都清理完成。Java 集成测试另覆盖授权到期、显式拒绝、复核资格撤销、过期租约和幂等冲突。
+
+## Day 5 知识库页面与原件下载
+
+从 Day 4 的 `8bfe76d` 继续。登录[工作台](http://127.0.0.1:5173/)，打开[部门知识库](http://127.0.0.1:5173/knowledge)。本期按单部门、一个部门库运行。
+
+- 主管可选择或拖入一份已脱敏的 PDF、DOCX 或 UTF-8 TXT，单文件上限 10 MiB。上传失败后重试同一选择会沿用幂等键。列表每页 50 份，按已加载文件的上传时间倒序显示。可按文件名、是否有生效版本或待复核状态筛选。
+- 点击文件打开版本管理。上传后可查看扫描、解析、向量化和全文核对进度。主管提交复核，已获文档权限且被指派的独立复核人可以预览分块并通过或拒绝。主管发布后才能检索。新增草稿保留旧版的生效标记及获准下载入口。页面发布立即生效，设置截止时间可使用 Day 4 接口。
+- 复核指派和对象授权沿用 Day 4 管理流程。仅上传文件不会给销售人员增加阅读或复核权限。演示库默认不为新文档自动指派复核人。下方脚本会为本次合成文件临时配置指派并在结束时收回。
+- Java 返回 `canManage`、`canReview`、`canDownload` 与 `publishedVersion`。前端只用这些字段显示操作。每次读取或变更都由 Java 重新鉴权。
+
+### 下载控制
+
+[下载接口](../../Backend/Java/insurepulse-api/src/main/java/com/insurepulse/knowledge/DownloadController.java) 使用 `GET /api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/download`。请求需携带用户访问令牌。仅允许有独立 `knowledge.download` 动作、实时文档访问权限且版本正在生效的账户下载。[V8](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V8__document_downloads.sql) 为已有本机演示机构的 team_lead 增加该动作。新环境由本机种子初始化。销售 A 的测试复核资格不包含下载权限。
+
+Java 在事务外从私有桶限量读取，核对字节数和 SHA-256，再次绑定账户、核对授权及版本。成功返回禁止缓存的二进制附件，保留原文件名。浏览器不接触 MinIO 地址、对象键或密钥。无效令牌返回 401，不可见、非当前版或无下载动作返回 404，存储或校验异常返回 503。对已绑定账户，`document_download_event` 追加记录授权、拒绝、存储不可用和完整性故障。授权记录表示服务端已准许发出附件，无法确认用户是否保存文件。
+
+### 整周验收
+
+先按 Day 1 至 Day 4 准备本机七项服务、四个测试身份、ClamAV、模型及凭据。保持 Java、worker、vectors、search 运行。先留出 5173 给登录回调，按顺序执行。
+
+```powershell
+.\Backend\Java\insurepulse-api\dev.ps1 verify
+.\Backend\Python\dev.ps1 verify
+pnpm --dir Frontend/insurepulse-web api:check --from-java
+pnpm --dir Frontend/insurepulse-web verify
+pnpm --dir Frontend/insurepulse-web smoke:ingest
+# 首次运行时等待四份样例完成向量化
+pnpm --dir Frontend/insurepulse-web smoke:vectors
+pnpm --dir Frontend/insurepulse-web smoke:release
+pnpm --dir Frontend/insurepulse-web dev
+```
+
+保持 Vite 运行，在另一终端执行。
+
+```powershell
+pnpm --dir Frontend/insurepulse-web smoke:workspace
+pnpm --dir Frontend/insurepulse-web smoke:library
+```
+
+[浏览器验收脚本](../../Frontend/insurepulse-web/scripts/library-smoke.mjs) 使用本机 Chrome、Docker 和独立的登录会话。主管上传合成的「产品说明书（脱敏）.txt」。脚本仅为本次文件临时授予销售 A 读取和复核权。发布后，按销售 A 可见的生效版核对 OpenSearch 和 Milvus 返回的块 ID，主管下载文件并逐字节比对。接着追加第二版、撤回第一版、拒绝第二版，清除测试授权。原件、历史及审计保留在本机，两个索引的测试片段异步清理。可设置 `CAPTURE_DIR` 将界面截图写入本地目录。
+
+本机通过 Java 54 项、Python 55 项和前端 10 项测试，另通过真实双路召回、四账户权限、中文附件名和 320、390、768、1440 像素宽度检查。文件名筛选仅作用于已加载列表。双路召回由验收脚本分别查询，页面没有开放问答功能。

@@ -172,6 +172,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下载获准的当前发布版原件 */
+        get: operations["downloadDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/release": {
         parameters: {
             query?: never;
@@ -338,10 +355,15 @@ export interface components {
             api: components["schemas"]["Probe"];
         };
         Version: {
+            canDownload: boolean;
+            canManage: boolean;
+            canReview: boolean;
             /** Format: uuid */
             documentId: string;
             filename: string;
             mediaType: string;
+            /** Format: int32 */
+            publishedVersion?: number;
             releaseState: string;
             searchState: string;
             sha256: string;
@@ -886,6 +908,44 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["Passage"];
                 };
+            };
+        };
+    };
+    downloadDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                baseId: string;
+                documentId: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 原件附件 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": Blob;
+                };
+            };
+            /** @description 原件不可用或不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 存储或完整性检查失败 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -68,6 +68,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/v1/knowledge-bases",
                                 "/api/v1/knowledge-bases/{baseId}/documents",
                                 "/api/v1/knowledge-bases/{baseId}/published",
+                                "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/download",
                                 "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/chunks/{ordinal}",
                                 "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/review",
                                 "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions").authenticated()

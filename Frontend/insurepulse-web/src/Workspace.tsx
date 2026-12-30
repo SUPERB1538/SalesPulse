@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, NavLink, useLocation } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { Activity, ArrowRight, Building2, ChevronRight, CircleAlert, FileText, FolderLock,
+import { BookOpen, LayoutDashboard, Activity, ArrowRight, Building2, ChevronRight, CircleAlert, FileText, FolderLock,
   Layers3, LogOut, RefreshCw, ShieldCheck, UsersRound, X } from 'lucide-react'
 import { ApiError, loadDetail, loadWorkspace, signIn, signOut } from './session'
 import './workspace.css'
+import { Knowledge } from './KnowledgePage'
 
 const roles: Record<string, string> = {
   sales: '销售顾问', team_lead: '团队主管', system_admin: '系统管理员',
@@ -91,6 +92,7 @@ function Detail({ id, close }: { id: string, close: () => void }) {
 }
 
 export function Workspace() {
+  const library = useLocation().pathname === '/knowledge'
   const [leaving, setLeaving] = useState(false)
   const [selected, select] = useState<string>()
   const { data, error, isFetching, refetch } = useQuery({
@@ -109,7 +111,12 @@ export function Workspace() {
   }
   return <>
     <header><div className="shell workspace-nav">
-      <Brand/><MonitorLink/>
+      <Brand/>
+      <nav aria-label="工作区">
+        <NavLink to="/" end><LayoutDashboard/>工作台</NavLink>
+        <NavLink to="/knowledge"><BookOpen/>部门知识库</NavLink>
+      </nav>
+      <MonitorLink/>
       <button className="leave" onClick={logout} disabled={leaving}><LogOut size={16}/>退出登录</button>
     </div></header>
     <main className="shell workspace">
@@ -121,7 +128,7 @@ export function Workspace() {
           <button className="enter" onClick={status === 401 ? () => signIn() : () => refetch()}>
             {status === 401 ? '重新登录' : '重新加载'}</button>
         </section> : !profile || !current ? <p role="status">正在读取账户…</p> :
-        <>
+        library ? <Knowledge key={profile.accountId}/> : <>
           <div className="title-row"><h1>我的工作台</h1>
             <button className="reload" disabled={isFetching} onClick={() => refetch()}>
               <RefreshCw size={15} className={isFetching ? 'spin' : ''}/>刷新</button>

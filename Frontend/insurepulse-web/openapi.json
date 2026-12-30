@@ -571,6 +571,68 @@
         ]
       }
     },
+    "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/download": {
+      "get": {
+        "tags": [
+          "download-controller"
+        ],
+        "summary": "下载获准的当前发布版原件",
+        "operationId": "downloadDocument",
+        "parameters": [
+          {
+            "name": "baseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "原件附件",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "原件不可用或不可见"
+          },
+          "503": {
+            "description": "存储或完整性检查失败"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/knowledge-bases/{baseId}/documents/{documentId}/versions/{version}/chunks/{ordinal}": {
       "get": {
         "tags": [
@@ -899,9 +961,25 @@
           },
           "releaseState": {
             "type": "string"
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "canReview": {
+            "type": "boolean"
+          },
+          "canDownload": {
+            "type": "boolean"
+          },
+          "publishedVersion": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "required": [
+          "canDownload",
+          "canManage",
+          "canReview",
           "documentId",
           "filename",
           "mediaType",

@@ -8,11 +8,14 @@ const client = new Keycloak({
 })
 const callback = location.origin + '/auth/callback'
 const marker = 'insurepulse.signed-in'
+const destination = 'insurepulse.return-to-library'
 const channel = new BroadcastChannel('insurepulse.session')
 
 export async function initialize() {
   const returning = location.pathname === '/auth/callback'
-  const restore = !returning && location.pathname === '/' && sessionStorage.getItem(marker) === '1'
+  const library = location.pathname === '/knowledge'
+  const restore = !returning && (location.pathname === '/' || library) && sessionStorage.getItem(marker) === '1'
+  if (library && restore) sessionStorage.setItem(destination, '1')
   // Only a sign-in hint survives refresh. The adapter keeps tokens in memory.
   sessionStorage.removeItem(marker)
   try {
@@ -23,11 +26,16 @@ export async function initialize() {
     if (active) sessionStorage.setItem(marker, '1')
     return active
   } finally {
-    if (returning) history.replaceState(null, '', '/')
+    if (returning) {
+      history.replaceState(null, '', sessionStorage.getItem(destination) === '1' ? '/knowledge' : '/')
+      sessionStorage.removeItem(destination)
+    }
   }
 }
 
 export function signIn() {
+  if (location.pathname === '/knowledge') sessionStorage.setItem(destination, '1')
+  else sessionStorage.removeItem(destination)
   return client.login({ redirectUri: callback, locale: 'zh-CN' })
 }
 
@@ -50,7 +58,8 @@ export class ApiError extends Error {
   constructor(readonly status: number) { super('HTTP ' + status) }
 }
 
-async function read<T>(path: string, signal: AbortSignal): Promise<T> {
+export async function api(path: string, options: RequestInit = {}): Promise<Response> {
+  if (!path.startsWith('/api/v1/')) throw new Error('Invalid API path')
   try {
     await client.updateToken(40)
   } catch {
@@ -58,12 +67,17 @@ async function read<T>(path: string, signal: AbortSignal): Promise<T> {
   }
   if (!client.token) throw new ApiError(401)
   const response = await fetch(path, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
-    headers: { Authorization: 'Bearer ' + client.token },
+    ...options,
+    signal: AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(30000)]),
+    headers: { ...options.headers, Authorization: 'Bearer ' + client.token },
     redirect: 'error', cache: 'no-store',
   })
   if (!response.ok) throw new ApiError(response.status)
-  return response.json()
+  return response
+}
+
+export async function read<T>(path: string, signal: AbortSignal): Promise<T> {
+  return (await api(path, { signal })).json()
 }
 
 type Schemas = components['schemas']

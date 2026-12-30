@@ -415,6 +415,66 @@ class KnowledgeIntegrationTest {
                 .isEqualTo("EXPIRED");
     }
 
+    @Autowired DownloadController downloads;
+    @Autowired org.springframework.transaction.support.TransactionTemplate tx;
+
+    private org.springframework.security.oauth2.jwt.Jwt token(UUID who) {
+        return org.springframework.security.oauth2.jwt.Jwt.withTokenValue("test").header("alg", "RS256")
+                .claim("iss", issuer).subject(who.toString()).build();
+    }
+
+    @Test
+    void originalsRequireDownloadActionLiveAclAndCurrentPublication() {
+        var doc = parsed();
+        ready(doc);
+        grantReview(doc);
+        assertThatThrownBy(() -> downloads.download(token(owner), base, doc, 1))
+                .isInstanceOf(ResponseStatusException.class);
+        publish(doc, 1);
+        assertThatThrownBy(() -> downloads.download(token(reader), base, doc, 1))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(404));
+        sql.execute("INSERT INTO role_action VALUES (?, 'staff', 'knowledge.download')", tenant);
+        assertThat(knowledge.documents(issuer, reader.toString(), base, null).get(0).canDownload()).isTrue();
+        assertThat(downloads.download(token(reader), base, doc, 1).getBody())
+                .isEqualTo("产品说明".getBytes(StandardCharsets.UTF_8));
+        sql.execute("INSERT INTO document_acl VALUES (?, ?, ?, 'deny')", tenant, doc, reader);
+        assertThatThrownBy(() -> downloads.download(token(reader), base, doc, 1))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThat(sql.fetch("SELECT outcome FROM document_download_event").into(String.class))
+                .containsExactlyInAnyOrder("AUTHORIZED", "DENIED", "DENIED");
+        assertThat(sql.execute("DELETE FROM document_download_event")).isZero();
+        change(owner, doc, 1, "WITHDRAW");
+        assertThatThrownBy(() -> downloads.download(token(owner), base, doc, 1))
+                .isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
+    void corruptOriginalAndRevocationDuringStorageReadFailClosed() throws Exception {
+        var doc = parsed();
+        ready(doc);
+        grantReview(doc);
+        publish(doc, 1);
+        sql.execute("INSERT INTO role_action VALUES (?, 'staff', 'knowledge.download')", tenant);
+        var mock = org.mockito.Mockito.mock(QuarantineStorage.class);
+        var controller = new DownloadController(tx, sql, accounts, mock);
+        org.mockito.Mockito.when(mock.read(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn("错误内容".getBytes(StandardCharsets.UTF_8))
+                .thenThrow(new java.io.IOException())
+                .thenAnswer(call -> {
+                    sql.execute("INSERT INTO document_acl VALUES (?, ?, ?, 'deny')", tenant, doc, reader);
+                    return "产品说明".getBytes(StandardCharsets.UTF_8);
+                });
+        for (int status : List.of(503, 503, 404)) {
+            assertThatThrownBy(() -> controller.download(token(reader), base, doc, 1))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode().value()).isEqualTo(status));
+        }
+        assertThat(sql.fetch("SELECT outcome FROM document_download_event").into(String.class))
+                .containsExactlyInAnyOrder("CORRUPT", "UNAVAILABLE", "DENIED");
+    }
+
     private String original(String key) throws Exception {
         try (var response = client.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
             return new String(response.readAllBytes(), StandardCharsets.UTF_8);

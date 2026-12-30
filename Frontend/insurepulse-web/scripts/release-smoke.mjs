@@ -24,11 +24,12 @@ async function read(token, path) {
 
 // The synthetic upload has a fresh key per run. Grant only this new document,
 // only for this reviewer. The ACL expires even if the test process is interrupted.
-function fixture(id, key, reviewer, grant) {
+export function fixture(id, key, reviewer, grant, ui = false) {
   for (const value of [id, key, reviewer]) assert.match(value, /^[a-f0-9-]{36}$/)
   const match = `SELECT tenant_id, document_id, '${reviewer}'::uuid AS account_id
     FROM insurepulse.document_version WHERE document_id = '${id}' AND version_no = 1
-      AND request_key = 'w3-release-${key}' AND filename = 'release-test.txt'`
+      AND request_key = '${ui ? '' : 'w3-release-'}${key}'
+      AND filename = '${ui ? '产品说明书（脱敏）.txt' : 'release-test.txt'}'`
   const grantSql = `
     INSERT INTO insurepulse.document_reviewer ${match};
     INSERT INTO insurepulse.document_acl (tenant_id, document_id, account_id, effect, valid_until)
@@ -85,6 +86,7 @@ export async function checkRelease(lead, sales, profile) {
       }
       await waitFor(v, 'READY')
       assert.equal((await request(lead, chunk(v))).status, 404)
+      assert.equal((await request(lead, path(v) + '/download')).status, 404)
       await change(lead, v, 'SUBMIT')
       await change(lead, v, 'APPROVE', 403)
       await change(lead, v, 'PUBLISH', 409)
@@ -96,6 +98,13 @@ export async function checkRelease(lead, sales, profile) {
       assert.deepEqual(published.map(row => row.version), [v])
       if (v === 2) assert.equal(Date.parse(published[0].validUntil), Date.parse(validUntil))
       assert.deepEqual(await read(sales, chunk(v)), preview)
+      assert.equal((await request(sales, path(v) + '/download')).status, 404)
+      const original = await request(lead, path(v) + '/download')
+      assert.equal(original.status, 200)
+      assert.match(original.headers.get('content-disposition'), /^attachment/)
+      assert.match(original.headers.get('cache-control'), /no-store/)
+      assert.equal(await original.text(), v === 1 ? text : text.replace('一年', '两年'))
+      if (v === 2) assert.equal((await request(lead, path(1) + '/download')).status, 404)
       if (v === 2) assert.equal((await request(lead, chunk(1))).status, 404)
       const result = execFileSync('uv', [
         '--directory', '../../Backend/Python/insurepulse-worker', 'run', '--locked', '--extra', 'vector',
@@ -105,6 +114,7 @@ export async function checkRelease(lead, sales, profile) {
     }
     await change(lead, 2, 'WITHDRAW')
     assert.equal((await request(sales, chunk(2))).status, 404)
+    assert.equal((await request(lead, path(2) + '/download')).status, 404)
     await waitFor(1, 'PURGED')
     await waitFor(2, 'PURGED')
     assert.deepEqual((await history()).map(row => row.releaseState), ['WITHDRAWN', 'REPLACED'])

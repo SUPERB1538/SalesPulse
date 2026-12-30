@@ -36,11 +36,15 @@ class QuarantineStorage {
     }
 
     byte[] read(IngestQueue.Source source) throws Exception {
-        if (client == null || !bucket.equals(source.bucket())) {
+        return read(source.bucket(), source.key(), source.size());
+    }
+
+    byte[] read(String sourceBucket, String key, long size) throws Exception {
+        if (client == null || !bucket.equals(sourceBucket)) {
             throw new IllegalStateException("Quarantine storage unavailable");
         }
-        try (var stream = client.getObject(GetObjectArgs.builder().bucket(bucket).object(source.key()).build())) {
-            return stream.readNBytes(Math.toIntExact(source.size()) + 1);
+        try (var stream = client.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
+            return stream.readNBytes(Math.toIntExact(size) + 1);
         }
     }
 

@@ -21,6 +21,7 @@
     "smoke:vectors": "node scripts/oidc-smoke.mjs --api --accounts --knowledge --vectors",
     "smoke:ingest": "node scripts/oidc-smoke.mjs --api --accounts --knowledge --ingest",
     "smoke:knowledge": "node scripts/oidc-smoke.mjs --api --accounts --knowledge",
+    "smoke:library": "node scripts/library-smoke.mjs",
     "smoke:workspace": "node scripts/workspace-smoke.mjs"
   },
   "dependencies": {
