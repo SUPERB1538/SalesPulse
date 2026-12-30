@@ -102,6 +102,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本人可选客户引用及最近 20 份草稿 */
+        get: operations["listFeedbackDrafts"];
+        put?: never;
+        /** 保存私人草稿，编辑时传入草稿 ID 和原版本号 */
+        post: operations["saveFeedbackDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/drafts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取本人最新草稿 */
+        get: operations["getFeedbackDraft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/knowledge-bases": {
         parameters: {
             query?: never;
@@ -295,6 +330,44 @@ export interface components {
             id: string;
             owner: string;
             title: string;
+        };
+        DraftInput: {
+            /** Format: int32 */
+            baseVersion?: number;
+            customerRef?: string;
+            /** Format: uuid */
+            draftId?: string;
+            nextAction?: string;
+            /** @enum {string} */
+            productCode?: "CI" | "MEDICAL" | "LIFE" | "ACCIDENT";
+            rawMessage: string;
+        };
+        DraftSummary: {
+            customerRef?: string;
+            /** Format: uuid */
+            draftId: string;
+            preview: string;
+            /** Format: date-time */
+            savedAt: string;
+            /** Format: int32 */
+            version: number;
+        };
+        DraftWorkspace: {
+            customerRefs: string[];
+            recent: components["schemas"]["DraftSummary"][];
+        };
+        FeedbackDraft: {
+            customerRef?: string;
+            /** Format: uuid */
+            draftId: string;
+            nextAction?: string;
+            /** @enum {string} */
+            productCode?: "CI" | "MEDICAL" | "LIFE" | "ACCIDENT";
+            rawMessage: string;
+            /** Format: date-time */
+            savedAt: string;
+            /** Format: int32 */
+            version: number;
         };
         Identity: {
             issuer: string;
@@ -576,6 +649,74 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listFeedbackDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["DraftWorkspace"];
+                };
+            };
+        };
+    };
+    saveFeedbackDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["FeedbackDraft"];
+                };
+            };
+        };
+    };
+    getFeedbackDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["FeedbackDraft"];
+                };
             };
         };
     };

@@ -3,6 +3,8 @@ package com.insurepulse.identity;
 import java.util.List;
 import java.util.UUID;
 
+import com.insurepulse.feedback.DraftService;
+import com.insurepulse.feedback.DraftService.DraftInput;
 import org.jooq.DSLContext;
 import org.jooq.exception.DataAccessException;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,7 +12,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -21,6 +25,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class RecordAccessIntegrationTest {
     @Autowired DSLContext sql;
     @Autowired RecordAccessService service;
+    @Autowired DraftService drafts;
+    @Autowired StringRedisTemplate redis;
     private final UUID tenant = UUID.randomUUID();
     private final UUID team = UUID.randomUUID();
     private final String issuer = "https://rls.invalid/" + tenant;
@@ -122,6 +128,92 @@ class RecordAccessIntegrationTest {
         assertThat(visible(lead)).containsExactly(b);
         sql.execute("DELETE FROM role_action WHERE tenant_id = ? AND action_code = 'followup.read'", tenant);
         assertThat(visible(lead)).isEmpty();
+    }
+
+    private DraftInput input(String message) {
+        return new DraftInput(null, null, null, DraftService.Product.CI, message, "下周回访");
+    }
+
+    @Test
+    void draftIsPrivateEvenForManagerAndInvisibleAfterRevocation() {
+        var draft = drafts.save(issuer, "a", UUID.randomUUID(), input("仅本人"));
+        assertThat(drafts.detail(issuer, "a", draft.draftId())).isEqualTo(draft);
+        assertThat(service.list(issuer, "lead")).hasSize(2);
+        for (String user : List.of("b", "lead")) {
+            assertThat(drafts.list(issuer, user).recent()).isEmpty();
+            assertThatThrownBy(() -> drafts.detail(issuer, user, draft.draftId()))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode().value()).isEqualTo(404));
+            assertThat(sql.fetch("SELECT * FROM feedback_draft")).isEmpty();
+        }
+        assertThatThrownBy(() -> drafts.list(issuer, "admin")).isInstanceOf(ResponseStatusException.class);
+        AccountService.bind(sql, UUID.randomUUID(), a);
+        assertThat(sql.fetch("SELECT * FROM feedback_draft")).isEmpty();
+        AccountService.bind(sql, tenant, a);
+        sql.execute("DELETE FROM role_action WHERE tenant_id = ? AND action_code = 'followup.create'", tenant);
+        assertThat(sql.fetch("SELECT * FROM feedback_draft")).isEmpty();
+        assertThatThrownBy(() -> drafts.list(issuer, "a")).isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
+    void retriesSurviveRedisEvictionAndAreScopedToMembership() {
+        UUID key = UUID.randomUUID();
+        var first = drafts.save(issuer, "a", key, input("第一行\n第二行 "));
+        String marker = "insurepulse:draft:" + tenant + ":" + a + ":" + key;
+        assertThat(redis.getExpire(marker)).isBetween(1L, 600L);
+        assertThat(drafts.save(issuer, "a", key, input(first.rawMessage()))).isEqualTo(first);
+        redis.delete(marker);
+        assertThat(drafts.save(issuer, "a", key, input(first.rawMessage()))).isEqualTo(first);
+        assertThatThrownBy(() -> drafts.save(issuer, "a", key, input("不同内容")))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        assertThat(drafts.save(issuer, "b", key, input("另一个人")).draftId()).isNotEqualTo(first.draftId());
+        assertThat(drafts.list(issuer, "a").recent()).hasSize(1);
+    }
+
+    @Test
+    void draftCannotBeInsertedForAnotherMembership() {
+        AccountService.bind(sql, tenant, b);
+        assertThatThrownBy(() -> sql.execute("""
+                INSERT INTO feedback_draft (tenant_id, membership_id, draft_id, version_no, request_id, raw_message)
+                VALUES (?, ?, gen_random_uuid(), 1, gen_random_uuid(), '不可代写')
+                """, tenant, a)).isInstanceOfSatisfying(DataAccessException.class,
+                        error -> assertThat(error.sqlState()).isEqualTo("42501"));
+    }
+
+    @Test
+    void staleEditCannotOverwriteAnImmutableVersion() {
+        var first = drafts.save(issuer, "a", UUID.randomUUID(), input("原文"));
+        var update = new DraftInput(first.draftId(), 1, null, null, "补充", null);
+        UUID key = UUID.randomUUID();
+        var edited = drafts.save(issuer, "a", key, update);
+        assertThat(edited.version()).isEqualTo(2);
+        assertThat(drafts.save(issuer, "a", key, update)).isEqualTo(edited);
+        assertThatThrownBy(() -> drafts.save(issuer, "a", UUID.randomUUID(), update))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        assertThat(drafts.list(issuer, "a").recent()).singleElement()
+                .satisfies(d -> assertThat(d.preview()).isEqualTo("补充"));
+        assertThat(sql.execute("UPDATE feedback_draft SET raw_message = '覆盖' WHERE draft_id = ?",
+                first.draftId())).isZero();
+        assertThat(sql.fetchValue("SELECT raw_message FROM feedback_draft WHERE version_no = 1")).isEqualTo("原文");
+        assertThatThrownBy(() -> drafts.save(issuer, "b", UUID.randomUUID(), update))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(404));
+    }
+
+    @Test
+    void validatesDraftBoundariesAndRejectsUnassignedCustomer() {
+        for (var body : List.of(input("　\n "), input("原".repeat(4001)), input("a\0b"),
+                new DraftInput(null, null, "CUST-FFFF", null, "跟进", null),
+                new DraftInput(null, null, null, null, "跟进", "a".repeat(501)),
+                new DraftInput(null, 1, null, null, "跟进", null))) {
+            assertThatThrownBy(() -> drafts.save(issuer, "a", UUID.randomUUID(), body))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode().value()).isEqualTo(400));
+        }
+        String raw = "📅".repeat(4000);
+        assertThat(drafts.save(issuer, "a", UUID.randomUUID(), input(raw)).rawMessage()).isEqualTo(raw);
     }
 
     @Test

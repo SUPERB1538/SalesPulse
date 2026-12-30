@@ -1,0 +1,64 @@
+.draft-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(295px, 1fr); gap: 24px; align-items: start }
+.draft-grid form, .draft-grid aside {
+  background: white; border: 1px solid var(--border); border-radius: 18px; overflow: hidden;
+  box-shadow: 0 6px 18px #24326805;
+}
+.draft-grid aside { max-height: 640px; overflow-y: auto }
+.draft-heading, .draft-heading h2, .draft-heading span, .draft-tip, .draft-actions, .draft-actions span,
+.feedback .new-draft, .draft-actions button, .draft-row strong {
+  display: flex; align-items: center; gap: 8px;
+}
+.draft-heading, .draft-tip, .draft-actions, .draft-row strong { justify-content: space-between }
+.draft-heading { padding: 18px 25px; min-height: 72px; border-bottom: 1px solid var(--border) }
+.draft-heading h2 { font-size: 18px; margin: 0 }
+.draft-heading h2 svg { width: 20px; color: var(--accent) }
+.draft-heading span { font-size: 13px; background: #f0edff; color: #5948b7; padding: 5px 10px; border-radius: 20px }
+.draft-grid fieldset { margin: 0; padding: 24px 26px; border: none; min-width: 0 }
+.draft-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; margin-bottom: 22px }
+.draft-grid label { font-size: 14px; font-weight: 600; color: #37405b }
+.draft-grid small { color: var(--muted); font-weight: 400; margin-left: 5px }
+.draft-grid select, .draft-grid textarea, .draft-grid input {
+  display: block; margin-top: 9px; padding: 11px 13px; width: 100%; border: 1px solid #d9ddeb; border-radius: 10px;
+  background: white; color: inherit; line-height: 1.6; font-family: inherit; font-size: 15px;
+}
+.draft-grid textarea { resize: vertical; line-height: 1.8; min-height: 135px }
+.draft-grid :is(select,textarea,input):focus { outline: 3px solid #e9e6ff; border-color: #8170ec }
+.draft-tip { font-size: 12px; color: #68738b; margin: 9px 0 21px }
+.draft-tip span { white-space: nowrap }
+.draft-actions { padding: 18px 26px; border-top: 1px solid var(--border); flex-wrap: wrap }
+.draft-actions span { font-size: 13px; color: #58647e }
+.draft-actions span svg { color: #17816a }
+.feedback .new-draft, .draft-actions button {
+  padding: 11px 17px; border-radius: 10px; border: 1px solid #d9ddeb; background: white;
+  font-size: 14px; font-weight: 600; color: var(--accent); justify-content: center;
+}
+.draft-actions button { background: var(--accent); color: white; border-color: transparent }
+.draft-actions button:hover:enabled { background: #4937c6 }
+.draft-actions button:disabled { cursor: not-allowed; opacity: .55 }
+.draft-row { display: block; background: white; width: 100%; text-align: left; border: 0; padding: 19px 25px }
+.draft-row + .draft-row { border-top: 1px solid var(--border) }
+.draft-row strong { font-size: 14px }
+.draft-row time { color: #66718c; font-size: 12px; font-weight: 400 }
+.draft-row span { display: block; margin-top: 8px; color: #596682; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.draft-row[aria-current=true] { background: #f4f2ff; box-shadow: inset 3px 0 var(--accent); color: #4d3cc2 }
+.draft-row:hover, .feedback .new-draft:hover { background: #f8f7ff }
+.draft-grid [role=alert], .draft-grid b, .draft-tip .over { color: #b1363d }
+.draft-grid [role=alert] { font-size: 14px; padding: 0 25px 15px }
+.draft-grid aside [role=alert] { padding-top: 15px }
+@media (max-width: 840px) {
+  .draft-grid { grid-template-columns: minmax(0, 1fr); gap: 16px }
+}
+@media (max-width: 680px) {
+  .feedback .title-row { align-items: flex-start; gap: 8px }
+  .feedback .new-draft { padding: 8px 10px; font-size: 13px }
+  .draft-heading, .draft-actions, .draft-row { padding: 14px 16px; min-height: 58px }
+  .draft-grid fieldset { padding: 18px 16px }
+  .draft-grid select, .draft-grid textarea, .draft-grid input { font-size: 16px; padding: 9px }
+  .draft-fields { gap: 10px }
+  .draft-actions button { width: 100% }
+}
+@media (max-width: 370px) {
+  .draft-fields { grid-template-columns: 1fr }
+  .draft-heading h2 { font-size: 16px }
+  .feedback .title-row p { max-width: 150px }
+}

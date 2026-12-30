@@ -107,7 +107,8 @@ class IdentityIntegrationTest {
 
     @Test
     void recordRoutesRequireAuthenticatedAndBoundAccounts() throws Exception {
-        for (String path : new String[]{"/api/v1/access/records",
+        for (String path : new String[]{"/api/v1/feedback/drafts",
+                "/api/v1/feedback/drafts/517c09a8-b100-40a0-b001-000000000001", "/api/v1/access/records",
                 "/api/v1/access/records/517c09a8-b100-40a0-b001-000000000001"}) {
             assertThat(request(path, null).statusCode()).isEqualTo(401);
             assertThat(request(path, sign(claims(), signer)).statusCode()).isEqualTo(403);

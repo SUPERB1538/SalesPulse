@@ -385,6 +385,77 @@
         ]
       }
     },
+    "/api/v1/feedback/drafts": {
+      "get": {
+        "tags": [
+          "draft-controller"
+        ],
+        "summary": "本人可选客户引用及最近 20 份草稿",
+        "operationId": "listFeedbackDrafts",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftWorkspace"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "draft-controller"
+        ],
+        "summary": "保存私人草稿，编辑时传入草稿 ID 和原版本号",
+        "operationId": "saveFeedbackDraft",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackDraft"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/system/health": {
       "get": {
         "tags": [
@@ -685,6 +756,43 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/Passage"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/feedback/drafts/{id}": {
+      "get": {
+        "tags": [
+          "draft-controller"
+        ],
+        "summary": "读取本人最新草稿",
+        "operationId": "getFeedbackDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackDraft"
                 }
               }
             }
@@ -1015,6 +1123,83 @@
           "action"
         ]
       },
+      "DraftInput": {
+        "type": "object",
+        "properties": {
+          "draftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "baseVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "customerRef": {
+            "type": "string"
+          },
+          "productCode": {
+            "type": "string",
+            "enum": [
+              "CI",
+              "MEDICAL",
+              "LIFE",
+              "ACCIDENT"
+            ]
+          },
+          "rawMessage": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "nextAction": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "rawMessage"
+        ]
+      },
+      "FeedbackDraft": {
+        "type": "object",
+        "properties": {
+          "draftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "customerRef": {
+            "type": "string"
+          },
+          "productCode": {
+            "type": "string",
+            "enum": [
+              "CI",
+              "MEDICAL",
+              "LIFE",
+              "ACCIDENT"
+            ]
+          },
+          "rawMessage": {
+            "type": "string"
+          },
+          "nextAction": {
+            "type": "string"
+          },
+          "savedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "draftId",
+          "rawMessage",
+          "savedAt",
+          "version"
+        ]
+      },
       "Probe": {
         "type": "object",
         "properties": {
@@ -1134,6 +1319,56 @@
             "type": "string"
           }
         }
+      },
+      "DraftSummary": {
+        "type": "object",
+        "properties": {
+          "draftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "customerRef": {
+            "type": "string"
+          },
+          "preview": {
+            "type": "string"
+          },
+          "savedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "draftId",
+          "preview",
+          "savedAt",
+          "version"
+        ]
+      },
+      "DraftWorkspace": {
+        "type": "object",
+        "properties": {
+          "customerRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftSummary"
+            }
+          }
+        },
+        "required": [
+          "customerRefs",
+          "recent"
+        ]
       },
       "AccountProfile": {
         "type": "object",

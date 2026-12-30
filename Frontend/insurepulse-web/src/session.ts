@@ -8,14 +8,17 @@ const client = new Keycloak({
 })
 const callback = location.origin + '/auth/callback'
 const marker = 'insurepulse.signed-in'
-const destination = 'insurepulse.return-to-library'
+const destination = 'insurepulse.return-to'
+function workspacePath(path: string | null) {
+  return path === '/knowledge' || path === '/feedback' ? path : '/'
+}
 const channel = new BroadcastChannel('insurepulse.session')
 
 export async function initialize() {
   const returning = location.pathname === '/auth/callback'
-  const library = location.pathname === '/knowledge'
-  const restore = !returning && (location.pathname === '/' || library) && sessionStorage.getItem(marker) === '1'
-  if (library && restore) sessionStorage.setItem(destination, '1')
+  const path = workspacePath(location.pathname)
+  const restore = !returning && location.pathname === path && sessionStorage.getItem(marker) === '1'
+  if (restore) sessionStorage.setItem(destination, path)
   // Only a sign-in hint survives refresh. The adapter keeps tokens in memory.
   sessionStorage.removeItem(marker)
   try {
@@ -27,15 +30,14 @@ export async function initialize() {
     return active
   } finally {
     if (returning) {
-      history.replaceState(null, '', sessionStorage.getItem(destination) === '1' ? '/knowledge' : '/')
+      history.replaceState(null, '', workspacePath(sessionStorage.getItem(destination)))
       sessionStorage.removeItem(destination)
     }
   }
 }
 
 export function signIn() {
-  if (location.pathname === '/knowledge') sessionStorage.setItem(destination, '1')
-  else sessionStorage.removeItem(destination)
+  sessionStorage.setItem(destination, workspacePath(location.pathname))
   return client.login({ redirectUri: callback, locale: 'zh-CN' })
 }
 

@@ -232,7 +232,7 @@ docker compose up -d --wait --wait-timeout 180 milvus opensearch
 
 ## React 前端与三端联调
 
-[insurepulse-web](../../Frontend/insurepulse-web) 使用 React 19、TypeScript 5、Vite、Ant Design 5、React Router 和 TanStack Query。工作台接入 Keycloak 登录，显示业务账户和授权范围内的示例记录，见 [W2 验收说明](week-02.md)。页面 `/knowledge` 管理文档和当前版本。启动 Vite 后执行 `pnpm --dir Frontend/insurepulse-web smoke:library`，所需进程和合成数据说明见 [W3 Day 5](week-03.md#day-5-知识库页面与原件下载)。使用本机的 Node.js 26.15.1、pnpm 12.30.1 和仓库中的锁文件。
+[insurepulse-web](../../Frontend/insurepulse-web) 使用 React 19、TypeScript 5、Vite、Ant Design 5、React Router 和 TanStack Query。工作台接入 Keycloak 登录，显示业务账户和授权范围内的示例记录，见 [W2 验收说明](week-02.md)。页面 `/feedback` 支持保存和编辑私人跟进草稿，升级演示数据及四账号验收见 [W4 Day 1](week-04.md)。页面 `/knowledge` 管理文档和当前版本。启动 Vite 后执行 `pnpm --dir Frontend/insurepulse-web smoke:library`，所需进程和合成数据说明见 [W3 Day 5](week-03.md#day-5-知识库页面与原件下载)。使用本机的 Node.js 26.15.1、pnpm 12.30.1 和仓库中的锁文件。
 
 ### 本地启动
 

@@ -65,6 +65,9 @@ public class SecurityConfiguration {
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/identity", "/api/v1/auth/me",
                                 "/api/v1/access/records", "/api/v1/access/records/{id}").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/feedback/drafts",
+                                "/api/v1/feedback/drafts/{id}").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/feedback/drafts").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/knowledge-bases",
                                 "/api/v1/knowledge-bases/{baseId}/documents",
                                 "/api/v1/knowledge-bases/{baseId}/published",

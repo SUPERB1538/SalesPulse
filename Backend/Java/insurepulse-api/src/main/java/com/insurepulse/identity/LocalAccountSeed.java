@@ -60,6 +60,10 @@ public class LocalAccountSeed implements ApplicationRunner {
                 """, CODE, issuer, subjects.get(username).toString());
         AccountService.bind(sql, account.get("tenant_id", UUID.class), account.get("id", UUID.class));
         sql.execute("""
+                INSERT INTO feedback_customer (tenant_id, membership_id, customer_ref)
+                SELECT tenant_id, membership_id, ? FROM feedback_writer ON CONFLICT DO NOTHING
+                """, username.equals("sales-a") ? "CUST-7F3A" : "CUST-9D2B");
+        sql.execute("""
                 INSERT INTO access_record (tenant_id, id, owner_membership_id, title, detail)
                 SELECT tenant_id, ?, membership_id, ?, ? FROM current_reader
                 ON CONFLICT (tenant_id, id) DO NOTHING
