@@ -2,9 +2,11 @@
 
 **保脉 InsurePulse** 是面向保险销售团队的实时反馈助手。第一版面向单个部门，销售人员可记录客户反馈、确认 AI 提取的要点，并在权限范围内查询带出处的答案。
 
-**当前进度**　[W4 Day 2 跟进建议](Docs/development/week-04.md#day-2-跟进建议) 支持从已保存的本人草稿生成结构化预览。默认在本地按规则提取，模型参数留空。生成前后复核权限和版本，建议不覆盖原文。
+**当前进度**　[W4 Day 3 本人确认发布](Docs/development/week-04.md#day-3-本人确认发布) 支持销售本人手动核对或参考建议发布反馈、追加更正和查看修订历史。授权直属主管可查看已发布反馈。每次确认都在同一事务内写入审计和待索引事件，双索引消费安排在 Day 4。
 
-[W4 Day 1 销售反馈](Docs/development/week-04.md) 已支持快速录入、本人草稿保存与继续编辑、版本冲突检查和幂等重试。升级 W3 演示库时运行一次 `./Backend/Java/insurepulse-api/dev.ps1 run -SeedAccounts`，补齐销售账号的合成客户引用。草稿仅本人可见，确认发布和消息索引将在本周后续接入。
+[W4 Day 2 跟进建议](Docs/development/week-04.md#day-2-跟进建议) 支持从已保存的本人草稿生成结构化预览。默认在本地按规则提取，模型参数留空。生成前后复核权限和版本，建议不覆盖原文。
+
+[W4 Day 1 销售反馈](Docs/development/week-04.md) 已支持快速录入、本人草稿保存与继续编辑、版本冲突检查和幂等重试。升级 W3 演示库时运行一次 `./Backend/Java/insurepulse-api/dev.ps1 run -SeedAccounts`，补齐销售账号的合成客户引用。草稿仅本人可见。
 
 [W3 Day 5 部门知识库](Docs/development/week-03.md) 已支持受控上传、版本与权限查询、病毒扫描、PDF/DOCX/TXT 解析、分块、Milvus 向量检索和 OpenSearch 中文全文检索。在工作台可以上传、查阅版本历史、提交独立复核、发布、撤回以及下载获准的生效版原件。[W2 工作台](Docs/development/week-02.md) 仍可使用四个 Keycloak 账号登录。首次准备或从 W2 升级演示数据时运行 `./Backend/Java/insurepulse-api/dev.ps1 run -SeedAccounts`。
 

@@ -102,6 +102,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取最近 50 条可见的正式反馈 */
+        get: operations["recentFeedback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/{id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按版本倒序读取反馈修订历史 */
+        get: operations["feedbackHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/{id}/revisions/{version}/revise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 本人根据最新版本追加更正 */
+        post: operations["reviseFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/feedback/drafts": {
         parameters: {
             query?: never;
@@ -137,6 +188,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback/drafts/{id}/versions/{version}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 本人确认并发布当前草稿 */
+        post: operations["publishFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/feedback/drafts/{id}/versions/{version}/suggestions": {
         parameters: {
             query?: never;
@@ -146,7 +214,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 为本人当前草稿生成待确认建议，不写入或发布 */
+        /** 为本人当前草稿生成待确认建议，只记录来源，不发布 */
         post: operations["suggestFeedback"];
         delete?: never;
         options?: never;
@@ -341,6 +409,21 @@ export interface components {
             /** Format: date-time */
             validUntil?: string;
         };
+        Confirmation: {
+            confirmed: boolean;
+            /** @enum {string} */
+            customerStage?: "LEAD" | "NEEDS_CONFIRMED" | "SOLUTION" | "PROPOSAL" | "APPLICATION" | "WON" | "LOST" | "ON_HOLD";
+            /** @enum {string} */
+            intentLevel?: "A" | "B" | "C" | "D";
+            /** Format: date-time */
+            nextActionDueAt?: string;
+            /** @enum {string} */
+            objectionCode?: "PRICE" | "COVERAGE" | "EXCLUSION" | "TRUST" | "UNDERWRITING" | "SERVICE" | "COMPETITOR" | "OTHER";
+            suggestedNextAction?: string;
+            /** Format: uuid */
+            suggestionId?: string;
+            summary: string;
+        };
         Detail: {
             detail: string;
             /** Format: uuid */
@@ -401,6 +484,8 @@ export interface components {
             provider: "rules" | "model";
             ruleVersion: string;
             suggestedNextAction?: string;
+            /** Format: uuid */
+            suggestionId?: string;
             summary: string;
             uncertainFields: ("customerStage" | "intentLevel" | "objectionCode" | "summary" | "suggestedNextAction" | "nextActionDueAt")[];
         };
@@ -451,6 +536,30 @@ export interface components {
             validUntil?: string;
             /** Format: int32 */
             version?: number;
+        };
+        PublishedFeedback: {
+            canRevise: boolean;
+            /** Format: date-time */
+            confirmedAt: string;
+            customerRef?: string;
+            /** @enum {string} */
+            customerStage?: "LEAD" | "NEEDS_CONFIRMED" | "SOLUTION" | "PROPOSAL" | "APPLICATION" | "WON" | "LOST" | "ON_HOLD";
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            intentLevel?: "A" | "B" | "C" | "D";
+            /** Format: date-time */
+            nextActionDueAt?: string;
+            /** @enum {string} */
+            objectionCode?: "PRICE" | "COVERAGE" | "EXCLUSION" | "TRUST" | "UNDERWRITING" | "SERVICE" | "COMPETITOR" | "OTHER";
+            owner: string;
+            /** @enum {string} */
+            productCode?: "CI" | "MEDICAL" | "LIFE" | "ACCIDENT";
+            rawMessage: string;
+            /** Format: int32 */
+            revision: number;
+            suggestedNextAction?: string;
+            summary: string;
         };
         Summary: {
             /** Format: uuid */
@@ -687,6 +796,77 @@ export interface operations {
             };
         };
     };
+    recentFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PublishedFeedback"][];
+                };
+            };
+        };
+    };
+    feedbackHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PublishedFeedback"][];
+                };
+            };
+        };
+    };
+    reviseFeedback: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PublishedFeedback"];
+                };
+            };
+        };
+    };
     listFeedbackDrafts: {
         parameters: {
             query?: never;
@@ -751,6 +931,35 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["FeedbackDraft"];
+                };
+            };
+        };
+    };
+    publishFeedback: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PublishedFeedback"];
                 };
             };
         };

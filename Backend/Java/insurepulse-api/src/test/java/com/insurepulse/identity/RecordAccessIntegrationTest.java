@@ -5,6 +5,8 @@ import java.util.UUID;
 
 import com.insurepulse.feedback.DraftService;
 import com.insurepulse.feedback.DraftService.DraftInput;
+import com.insurepulse.feedback.FeedbackService;
+import com.insurepulse.feedback.FeedbackService.Confirmation;
 import com.insurepulse.feedback.SuggestionClient;
 import com.insurepulse.feedback.SuggestionController;
 import org.jooq.DSLContext;
@@ -16,12 +18,21 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.web.FilterChainProxy;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "AI_PORT=1")
 @EnabledIfEnvironmentVariable(named = "INSUREPULSE_INTEGRATION_TESTS", matches = "true")
@@ -30,6 +41,8 @@ class RecordAccessIntegrationTest {
     @Autowired DSLContext sql;
     @Autowired RecordAccessService service;
     @Autowired DraftService drafts;
+    @Autowired FeedbackService published;
+    @MockitoBean JwtDecoder decoder;
     @Autowired StringRedisTemplate redis;
     private final UUID tenant = UUID.randomUUID();
     private final UUID team = UUID.randomUUID();
@@ -175,6 +188,156 @@ class RecordAccessIntegrationTest {
         assertThat(drafts.list(issuer, "a").recent()).hasSize(1);
     }
 
+    @Test
+    void publicationRoutesBindTheCallerAndConsumeOnlyTheirSuggestion(
+            @Autowired WebApplicationContext context, @Autowired FilterChainProxy filters,
+            @Autowired ObjectMapper mapper) throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(filters).build();
+        for (String name : List.of("a", "b", "lead", "admin")) {
+            when(decoder.decode(name)).thenReturn(token(name));
+        }
+        var draft = drafts.save(issuer, "a", UUID.randomUUID(), input("客户同意下周回访"));
+        var source = drafts.trace(issuer, "a", draft, new SuggestionClient.FeedbackSuggestion(
+                null, null, null, "初始建议", null, null, null, SuggestionClient.Provider.model,
+                "test-model", "test-rules", java.util.Set.of(), null));
+        var publish = "/api/v1/feedback/drafts/" + draft.draftId() + "/versions/1/publish";
+        var history = "/api/v1/feedback/" + draft.draftId() + "/revisions";
+        String key = UUID.randomUUID().toString();
+        String body = """
+                {"confirmed":true,"summary":"本人核对后的摘要","intentLevel":"B",
+                 "suggestedNextAction":"周五回访","nextActionDueAt":"2027-01-29T14:00:00+08:00",
+                 "suggestionId":"%s"}
+                """.formatted(source.suggestionId());
+        mvc.perform(post(publish)).andExpect(status().isUnauthorized());
+        mvc.perform(post(publish).header("Authorization", "Bearer b").header("Idempotency-Key", key)
+                .contentType("application/json").content(body)).andExpect(status().isNotFound());
+        mvc.perform(post(publish).header("Authorization", "Bearer a").header("Idempotency-Key", key)
+                .contentType("application/json").content(body.replace("true", "false")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(publish).header("Authorization", "Bearer a").header("Idempotency-Key", key)
+                .contentType("application/json").content(body.replace("{", "{\"rawMessage\":\"伪造\",")))
+                .andExpect(status().isBadRequest());
+        for (int i = 0; i < 2; i++) {
+            var response = mvc.perform(post(publish).header("Authorization", "Bearer a").header("Idempotency-Key", key)
+                    .contentType("application/json").content(body)).andExpect(status().isOk()).andReturn().getResponse();
+            var json = mapper.readTree(response.getContentAsByteArray());
+            assertThat(json.get("revision").asInt()).isOne();
+            assertThat(json.get("rawMessage").asString()).isEqualTo(draft.rawMessage());
+            assertThat(json.get("summary").asString()).isEqualTo("本人核对后的摘要");
+            assertThat(json.get("intentLevel").asString()).isEqualTo("B");
+        }
+        mvc.perform(post(history + "/1/revise").header("Authorization", "Bearer a")
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType("application/json")
+                .content("{\"confirmed\":true,\"summary\":\"再次更正\"}")).andExpect(status().isOk());
+        var response = mvc.perform(get(history).header("Authorization", "Bearer lead"))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var items = mapper.readTree(response.getContentAsByteArray());
+        assertThat(items.size()).isEqualTo(2);
+        assertThat(items.get(0).get("canRevise").asBoolean()).isFalse();
+        for (String name : List.of("b", "admin")) {
+            mvc.perform(get(history).header("Authorization", "Bearer " + name)).andExpect(status().isNotFound());
+        }
+        AccountService.bind(sql, tenant, a);
+        assertThat(sql.fetch("SELECT suggestion_id FROM feedback_revision").getValues(0, UUID.class))
+                .containsExactly(source.suggestionId(), source.suggestionId());
+        assertThat(sql.fetchCount(sql.selectFrom("feedback_outbox"))).isEqualTo(2);
+    }
+
+    private Confirmation confirm(String summary) {
+        return new Confirmation(true, summary, SuggestionClient.Stage.SOLUTION, SuggestionClient.Intent.B,
+                SuggestionClient.Objection.PRICE, "电话回访", java.time.OffsetDateTime.parse("2027-01-29T15:00:00+08:00"), null);
+    }
+
+    @Test
+    void onlyPublishedFeedbackFlowsToTheDirectManagerAndRevocationIsLive() {
+        var id = drafts.save(issuer, "a", UUID.randomUUID(), input("原文\n保留换行")).draftId();
+        assertThat(published.recent(issuer, "lead")).isEmpty();
+        var first = published.confirm(issuer, "a", id, 1, true, UUID.randomUUID(), confirm("已核对"));
+        assertThat(first.canRevise()).isTrue();
+        assertThat(first.rawMessage()).isEqualTo("原文\n保留换行");
+        assertThat(drafts.list(issuer, "a").recent()).isEmpty();
+        assertThat(published.recent(issuer, "lead")).singleElement().satisfies(item -> {
+            assertThat(item.summary()).isEqualTo("已核对");
+            assertThat(item.canRevise()).isFalse();
+        });
+        for (String user : List.of("b", "peer", "admin")) {
+            assertThat(published.recent(issuer, user)).isEmpty();
+            assertThat(sql.fetch("SELECT * FROM feedback_revision")).isEmpty();
+            assertThatThrownBy(() -> published.history(issuer, user, id)).isInstanceOf(ResponseStatusException.class);
+        }
+        AccountService.bind(sql, tenant, lead);
+        sql.execute("DELETE FROM scope_grant WHERE tenant_id=? AND membership_id=?", tenant, lead);
+        assertThat(sql.fetch("SELECT * FROM feedback")).isEmpty();
+        AccountService.bind(sql, UUID.randomUUID(), a);
+        assertThat(sql.fetch("SELECT * FROM feedback_revision")).isEmpty();
+    }
+
+    @Test
+    void repeatedCommandsReturnTheOriginalRevisionAndOnlyOneEventPerVersion() {
+        UUID id = drafts.save(issuer, "a", UUID.randomUUID(), input("客户反馈")).draftId();
+        UUID key = UUID.randomUUID(), edit = UUID.randomUUID();
+        var first = published.confirm(issuer, "a", id, 1, true, key, confirm("初版"));
+        var second = published.confirm(issuer, "a", id, 1, false, edit, confirm("更正"));
+        assertThat(published.confirm(issuer, "a", id, 1, true, key, confirm("初版"))).isEqualTo(first);
+        assertThat(published.confirm(issuer, "a", id, 1, false, edit, confirm("更正"))).isEqualTo(second);
+        assertThat(published.history(issuer, "a", id)).containsExactly(second, first);
+        assertThat(published.recent(issuer, "a")).containsExactly(second);
+        assertThat(sql.fetch("SELECT action FROM feedback_audit ORDER BY revision_no").getValues(0, String.class))
+                .containsExactly("PUBLISH", "REVISE");
+        assertThat(sql.fetch("SELECT state FROM feedback_outbox").getValues(0, String.class)).containsExactly("PENDING", "PENDING");
+        assertThat(sql.execute("UPDATE feedback_revision SET summary='覆盖'")).isZero();
+        assertThat(sql.execute("DELETE FROM feedback")).isZero();
+        assertThatThrownBy(() -> published.confirm(issuer, "a", id, 1, true, key, confirm("篡改")))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> published.confirm(issuer, "a", id, 1, false, UUID.randomUUID(), confirm("过期")))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> published.confirm(issuer, "a", id, 1, true, UUID.randomUUID(), confirm("重复")))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> drafts.save(issuer, "a", UUID.randomUUID(),
+                new DraftInput(id, 1, null, null, "重新打开", null))).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> drafts.detail(issuer, "a", id)).isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
+    void rejectsUnconfirmedSensitiveStaleOrForeignInput() {
+        UUID id = drafts.save(issuer, "a", UUID.randomUUID(), input("记录")).draftId();
+        drafts.save(issuer, "a", UUID.randomUUID(), new DraftInput(id, 1, null, null, "第二版", null));
+        for (var bad : List.of(new Confirmation(false, "未确认", null, null, null, null, null, null),
+                confirm(" "), confirm("13800001111"), confirm("字".repeat(2001)),
+                new Confirmation(true, "无行动", null, null, null, null, java.time.OffsetDateTime.now(), null),
+                new Confirmation(true, "伪造建议", null, null, null, null, null, UUID.randomUUID()))) {
+            assertThatThrownBy(() -> published.confirm(issuer, "a", id, 2, true, UUID.randomUUID(), bad))
+                    .isInstanceOf(ResponseStatusException.class);
+        }
+        assertThatThrownBy(() -> published.confirm(issuer, "a", id, 1, true, UUID.randomUUID(), confirm("旧版")))
+                .isInstanceOf(ResponseStatusException.class);
+        for (String user : List.of("b", "lead", "admin")) {
+            assertThatThrownBy(() -> published.confirm(issuer, user, id, 2, true, UUID.randomUUID(), confirm("代发")))
+                    .isInstanceOf(ResponseStatusException.class);
+        }
+        assertThat(published.recent(issuer, "a")).isEmpty();
+        assertThat(sql.fetch("SELECT * FROM feedback_outbox")).isEmpty();
+        published.confirm(issuer, "a", id, 2, true, UUID.randomUUID(), confirm("发布"));
+        assertThatThrownBy(() -> published.confirm(issuer, "lead", id, 1, false, UUID.randomUUID(), confirm("代改")))
+                .isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
+    void failedOutboxInsertRollsBackPublicationAndLeavesDraftOpen() {
+        UUID id = drafts.save(issuer, "a", UUID.randomUUID(), input("回滚测试")).draftId();
+        sql.execute("SAVEPOINT before_publish");
+        // Scoped to this rollback-only fixture. Reject only the event for this synthetic tenant.
+        sql.execute("ALTER TABLE feedback_outbox ADD CONSTRAINT fault_injection CHECK (tenant_id <> '"
+                + tenant + "'::uuid) NOT VALID");
+        assertThatThrownBy(() -> published.confirm(issuer, "a", id, 1, true, UUID.randomUUID(), confirm("回滚")))
+                .isInstanceOfSatisfying(DataAccessException.class, e -> assertThat(e.sqlState()).isEqualTo("23514"));
+        sql.execute("ROLLBACK TO SAVEPOINT before_publish");
+        assertThat(drafts.detail(issuer, "a", id).version()).isOne();
+        assertThat(sql.fetch("SELECT * FROM feedback_audit")).isEmpty();
+        assertThat(sql.fetch("SELECT * FROM feedback_acl")).isEmpty();
+        assertThat(published.recent(issuer, "a")).isEmpty();
+    }
+
     private Jwt token(String user) {
         return Jwt.withTokenValue("test").header("alg", "test").issuer(issuer).subject(user).build();
     }
@@ -191,9 +354,10 @@ class RecordAccessIntegrationTest {
         assertThatThrownBy(() -> controller.suggest(token("a"), draft.draftId(), 2))
                 .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
         verifyNoInteractions(ai);
-        var suggestion = mock(SuggestionClient.FeedbackSuggestion.class);
+        var suggestion = new SuggestionClient.FeedbackSuggestion(null, null, null, "提取摘要", null, null,
+                null, SuggestionClient.Provider.rules, null, "test-v1", java.util.Set.of(), null);
         when(ai.generate(draft)).thenReturn(suggestion);
-        assertThat(controller.suggest(token("a"), draft.draftId(), 1)).isSameAs(suggestion);
+        assertThat(controller.suggest(token("a"), draft.draftId(), 1).suggestionId()).isNotNull();
         assertThat(drafts.detail(issuer, "a", draft.draftId())).isEqualTo(draft);
         assertThat(sql.fetchCount(sql.selectFrom("feedback_draft"))).isOne();
     }

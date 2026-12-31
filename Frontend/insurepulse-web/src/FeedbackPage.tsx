@@ -4,6 +4,7 @@ import { CheckCircle2, FilePenLine, LockKeyhole, NotebookPen, Plus, RefreshCw, S
 import { api, ApiError, read } from './session'
 import { draftTime, products, resumeDraft, validateDraft, type Draft, type DraftInput, type DraftWorkspace } from './feedback'
 import { SuggestionPanel } from './SuggestionPanel'
+import { Publications } from './Publication'
 import './feedback.css'
 
 const endpoint = '/api/v1/feedback/drafts'
@@ -14,6 +15,8 @@ export default function Feedback({ account }: { account: string }) {
     queryKey: ['drafts', account], queryFn: ({ signal }) => read<DraftWorkspace>(endpoint, signal),
     retry: false, gcTime: 0, refetchInterval: 30000,
   })
+  const [published, showPublished] = useState(false)
+  const [notice, setNotice] = useState('')
   const [input, setInput] = useState(empty)
   const [dirty, setDirty] = useState(false)
   const [pending, setPending] = useState(false)
@@ -95,14 +98,20 @@ export default function Feedback({ account }: { account: string }) {
     finally { setPending(false) }
   }
 
-  if (denied || forbidden) return <section className="notice"><LockKeyhole/>
+  const tabs = <div className="feedback-tabs" role="group" aria-label="反馈视图">
+    <button aria-pressed={!published} onClick={() => showPublished(false)}>私人草稿</button>
+    <button aria-pressed={published} onClick={() => { setNotice(''); showPublished(true) }}>已发布</button>
+  </div>
+  if (published) return <div className="feedback">{tabs}<Publications account={account} notice={notice}/></div>
+  if (denied || forbidden) return <>{tabs} <section className="notice"><LockKeyhole/>
     <h2>无法使用私人草稿</h2><p>请确认登录状态和销售录入权限。主管也无法查看下属草稿。</p>
-  </section>
+  </section></>
   if (!list.data && !list.error) return <p role="status">正在读取草稿…</p>
   const length = [...input.rawMessage].length
   const latest = list.data?.recent.find(row => row.draftId === input.draftId)
   const outdated = latest && input.baseVersion && latest.version > input.baseVersion
   return <div className="feedback">
+    {tabs}
     <div className="title-row"><div><h1>销售反馈</h1><p>记录客户跟进，保存后可继续编辑。</p></div>
       <button className="new-draft" disabled={pending} onClick={() => open()}><Plus size={17}/>新建草稿</button>
     </div>
@@ -143,7 +152,13 @@ export default function Feedback({ account }: { account: string }) {
         {outdated ? <p role="alert">此草稿有更新版本，请重新打开。</p> :
           !dirty && !pending && !list.error && input.draftId && input.baseVersion &&
             <SuggestionPanel key={input.draftId + ':' + input.baseVersion}
-              id={input.draftId} version={input.baseVersion} onDenied={failure}/>}
+              id={input.draftId} version={input.baseVersion} source={input} onDenied={failure}
+              saved={() => {
+                reset()
+                setNotice('反馈已发布，等待索引。')
+                showPublished(true)
+                void list.refetch()
+              }}/>}
       </form>
       <aside aria-label="最近草稿">
         <div className="draft-heading"><h2>最近草稿</h2>

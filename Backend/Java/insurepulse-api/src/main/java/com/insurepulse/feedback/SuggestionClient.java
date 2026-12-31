@@ -34,9 +34,14 @@ public class SuggestionClient {
     @Schema(requiredProperties = {"summary", "provider", "ruleVersion", "uncertainFields"})
     public record FeedbackSuggestion(Stage customerStage, Intent intentLevel, Objection objectionCode,
             String summary, String suggestedNextAction, String dueText, OffsetDateTime nextActionDueAt,
-            Provider provider, String modelVersion, String ruleVersion, Set<SuggestionField> uncertainFields) {
+            Provider provider, String modelVersion, String ruleVersion, Set<SuggestionField> uncertainFields,
+            java.util.UUID suggestionId) {
+        FeedbackSuggestion withSource(java.util.UUID id) {
+            return new FeedbackSuggestion(customerStage, intentLevel, objectionCode, summary, suggestedNextAction,
+                    dueText, nextActionDueAt, provider, modelVersion, ruleVersion, uncertainFields, id);
+        }
         boolean valid() {
-            return provider != null && required(summary, 2000) && required(ruleVersion, 64)
+            return suggestionId == null && provider != null && required(summary, 2000) && required(ruleVersion, 64)
                     && (provider == Provider.model ? required(modelVersion, 128) : modelVersion == null)
                     && (suggestedNextAction == null || required(suggestedNextAction, 500))
                     && (dueText == null || required(dueText, 128))

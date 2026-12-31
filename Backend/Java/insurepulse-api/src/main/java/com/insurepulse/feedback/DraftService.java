@@ -86,7 +86,7 @@ public class DraftService {
                 SELECT * FROM (
                     SELECT DISTINCT ON (draft_id) draft_id, version_no, customer_ref,
                            left(raw_message, 60) AS preview, saved_at
-                    FROM feedback_draft ORDER BY draft_id, version_no DESC
+                    FROM open_feedback_draft ORDER BY draft_id, version_no DESC
                 ) recent ORDER BY saved_at DESC, draft_id LIMIT 20
                 """).into(DraftSummary.class);
         return new DraftWorkspace(refs, rows);
@@ -94,7 +94,7 @@ public class DraftService {
 
     public FeedbackDraft detail(String issuer, String subject, UUID id) {
         activate(issuer, subject);
-        return sql.fetchOptional("SELECT " + FIELDS + " FROM feedback_draft WHERE draft_id = ?"
+        return sql.fetchOptional("SELECT " + FIELDS + " FROM open_feedback_draft WHERE draft_id = ?"
                         + " ORDER BY version_no DESC LIMIT 1", id)
                 .map(row -> row.into(FeedbackDraft.class))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -111,6 +111,11 @@ public class DraftService {
         if (seenRecently(writer, key)) {
             var previous = replay(key, input);
             if (previous != null) return previous;
+        }
+        if (input.draftId() != null) {
+            lockDraft(sql, input.draftId());
+            if (sql.fetchOptional("SELECT 1 FROM feedback f JOIN feedback_writer w USING (tenant_id, membership_id) WHERE f.id = ?",
+                    input.draftId()).isPresent()) throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         if (input.draftId() != null && sql.fetchOptional(
                 "SELECT 1 FROM feedback_draft WHERE draft_id = ? AND version_no = ?",
@@ -131,6 +136,24 @@ public class DraftService {
         var previous = replay(key, input);
         if (previous == null) throw new ResponseStatusException(HttpStatus.CONFLICT);
         return previous;
+    }
+
+    static void lockDraft(DSLContext sql, UUID id) {
+        sql.fetchOne("SELECT pg_advisory_xact_lock(hashtextextended(?, 2))", id.toString());
+    }
+
+    @Transactional
+    public SuggestionClient.FeedbackSuggestion trace(String issuer, String subject, FeedbackDraft draft,
+                                                      SuggestionClient.FeedbackSuggestion result) {
+        lockDraft(sql, draft.draftId());
+        var latest = detail(issuer, subject, draft.draftId());
+        if (latest.version() != draft.version()) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        UUID source = sql.fetchSingle("""
+                INSERT INTO feedback_suggestion_source (tenant_id, membership_id, draft_id, draft_version,
+                                                        rule_version, model_version)
+                SELECT tenant_id, membership_id, ?, ?, ?, ? FROM feedback_writer RETURNING id
+                """, draft.draftId(), draft.version(), result.ruleVersion(), result.modelVersion()).get(0, UUID.class);
+        return result.withSource(source);
     }
 
     // Only a short-lived retry hint. Never cache text or an authorization decision.

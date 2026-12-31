@@ -26,14 +26,13 @@ public class SuggestionController {
     }
 
     @PostMapping("/api/v1/feedback/drafts/{id}/versions/{version}/suggestions")
-    @Operation(summary = "为本人当前草稿生成待确认建议，不写入或发布", operationId = "suggestFeedback")
+    @Operation(summary = "为本人当前草稿生成待确认建议，只记录来源，不发布", operationId = "suggestFeedback")
     public FeedbackSuggestion suggest(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                       @PathVariable int version) {
         FeedbackDraft source = current(jwt, id, version);
-        // The model call sits outside both read transactions. Recheck live access and version on return.
+        // Keep the model call outside database transactions. Recheck live access and version on return.
         FeedbackSuggestion result = client.generate(source);
-        current(jwt, id, version);
-        return result;
+        return drafts.trace(jwt.getClaimAsString("iss"), jwt.getSubject(), source, result);
     }
 
     private FeedbackDraft current(Jwt jwt, UUID id, int version) {

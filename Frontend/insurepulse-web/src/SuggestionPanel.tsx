@@ -6,20 +6,9 @@ import type { components } from './api'
 type Suggestion = components['schemas']['FeedbackSuggestion']
 type Field = Suggestion['uncertainFields'][number]
 
-const stages: Record<NonNullable<Suggestion['customerStage']>, string> = {
-  LEAD: '初次接触', NEEDS_CONFIRMED: '需求已确认', SOLUTION: '方案沟通', PROPOSAL: '建议书',
-  APPLICATION: '投保申请', WON: '已成交', LOST: '已失单', ON_HOLD: '暂缓跟进',
-}
-const intent: Record<NonNullable<Suggestion['intentLevel']>, string> = {
-  A: 'A · 高', B: 'B · 中', C: 'C · 低 / 培育', D: 'D · 待判断',
-}
-const objections: Record<NonNullable<Suggestion['objectionCode']>, string> = {
-  PRICE: '价格', COVERAGE: '保障范围', EXCLUSION: '免责条款', TRUST: '信任',
-  UNDERWRITING: '核保', SERVICE: '服务', COMPETITOR: '竞品', OTHER: '其他',
-}
-const dateTime = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'short', hour12: false,
-})
+import { stages, intent, objections, dateTime } from './feedbackLabels'
+import { Review, type Published } from './Publication'
+import type { DraftInput } from './feedback'
 
 function Preview({ data }: { data: Suggestion }) {
   const due = data.nextActionDueAt ? dateTime.format(new Date(data.nextActionDueAt)) + '（上海时间）' : data.dueText
@@ -42,9 +31,10 @@ function Preview({ data }: { data: Suggestion }) {
   </>
 }
 
-type Props = { id: string, version: number, onDenied: (error: unknown) => void }
+type Props = { id: string, version: number, source: DraftInput, saved: (item: Published) => void, onDenied: (error: unknown) => void }
 
-export function SuggestionPanel({ id, version, onDenied }: Props) {
+export function SuggestionPanel({ id, version, source, saved, onDenied }: Props) {
+  const [review, setReview] = useState(false)
   const [data, setData] = useState<Suggestion>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -84,5 +74,10 @@ export function SuggestionPanel({ id, version, onDenied }: Props) {
     </div>
     {error && <p role="alert">{error}</p>}
     <div aria-live="polite">{data && <Preview data={data}/>}</div>
+    <div className="draft-actions">
+      <span>发布后本人及直属主管可见</span>
+      <button type="button" disabled={loading} onClick={() => setReview(true)}>{data ? '核对建议' : '手动核对'}</button>
+    </div>
+    {review && <Review source={source} suggestion={data} close={() => setReview(false)} saved={saved} onDenied={onDenied}/>}
   </section>
 }

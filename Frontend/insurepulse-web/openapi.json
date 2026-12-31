@@ -385,6 +385,71 @@
         ]
       }
     },
+    "/api/v1/feedback/{id}/revisions/{version}/revise": {
+      "post": {
+        "tags": [
+          "feedback-controller"
+        ],
+        "summary": "本人根据最新版本追加更正",
+        "operationId": "reviseFeedback",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishedFeedback"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/feedback/drafts": {
       "get": {
         "tags": [
@@ -461,7 +526,7 @@
         "tags": [
           "suggestion-controller"
         ],
-        "summary": "为本人当前草稿生成待确认建议，不写入或发布",
+        "summary": "为本人当前草稿生成待确认建议，只记录来源，不发布",
         "operationId": "suggestFeedback",
         "parameters": [
           {
@@ -490,6 +555,71 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/FeedbackSuggestion"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/feedback/drafts/{id}/versions/{version}/publish": {
+      "post": {
+        "tags": [
+          "feedback-controller"
+        ],
+        "summary": "本人确认并发布当前草稿",
+        "operationId": "publishFeedback",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishedFeedback"
                 }
               }
             }
@@ -802,6 +932,75 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/Passage"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/feedback": {
+      "get": {
+        "tags": [
+          "feedback-controller"
+        ],
+        "summary": "读取最近 50 条可见的正式反馈",
+        "operationId": "recentFeedback",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublishedFeedback"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/feedback/{id}/revisions": {
+      "get": {
+        "tags": [
+          "feedback-controller"
+        ],
+        "summary": "按版本倒序读取反馈修订历史",
+        "operationId": "feedbackHistory",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublishedFeedback"
+                  }
                 }
               }
             }
@@ -1169,6 +1368,161 @@
           "action"
         ]
       },
+      "Confirmation": {
+        "type": "object",
+        "properties": {
+          "confirmed": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "customerStage": {
+            "type": "string",
+            "enum": [
+              "LEAD",
+              "NEEDS_CONFIRMED",
+              "SOLUTION",
+              "PROPOSAL",
+              "APPLICATION",
+              "WON",
+              "LOST",
+              "ON_HOLD"
+            ]
+          },
+          "intentLevel": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D"
+            ]
+          },
+          "objectionCode": {
+            "type": "string",
+            "enum": [
+              "PRICE",
+              "COVERAGE",
+              "EXCLUSION",
+              "TRUST",
+              "UNDERWRITING",
+              "SERVICE",
+              "COMPETITOR",
+              "OTHER"
+            ]
+          },
+          "suggestedNextAction": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "nextActionDueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "suggestionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "confirmed",
+          "summary"
+        ]
+      },
+      "PublishedFeedback": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "customerRef": {
+            "type": "string"
+          },
+          "productCode": {
+            "type": "string",
+            "enum": [
+              "CI",
+              "MEDICAL",
+              "LIFE",
+              "ACCIDENT"
+            ]
+          },
+          "rawMessage": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "customerStage": {
+            "type": "string",
+            "enum": [
+              "LEAD",
+              "NEEDS_CONFIRMED",
+              "SOLUTION",
+              "PROPOSAL",
+              "APPLICATION",
+              "WON",
+              "LOST",
+              "ON_HOLD"
+            ]
+          },
+          "intentLevel": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D"
+            ]
+          },
+          "objectionCode": {
+            "type": "string",
+            "enum": [
+              "PRICE",
+              "COVERAGE",
+              "EXCLUSION",
+              "TRUST",
+              "UNDERWRITING",
+              "SERVICE",
+              "COMPETITOR",
+              "OTHER"
+            ]
+          },
+          "suggestedNextAction": {
+            "type": "string"
+          },
+          "nextActionDueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "confirmedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "canRevise": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "canRevise",
+          "confirmedAt",
+          "id",
+          "owner",
+          "rawMessage",
+          "revision",
+          "summary"
+        ]
+      },
       "DraftInput": {
         "type": "object",
         "properties": {
@@ -1324,6 +1678,10 @@
               ]
             },
             "uniqueItems": true
+          },
+          "suggestionId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
