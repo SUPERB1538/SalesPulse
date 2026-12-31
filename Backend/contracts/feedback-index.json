@@ -1,0 +1,21 @@
+{
+  "job": {
+    "lease": "aa51f95d-9aa2-4b68-b603-00c30a61eee7",
+    "tenant": "c8f6663f-e744-471c-a320-0239c022677a",
+    "feedback": "44198f90-26c7-491c-a832-32a0e3710c81",
+    "revision": 1,
+    "purge": false,
+    "model": "BAAI/bge-m3@5617a9f61b028005a4858fdac845db406aefb181",
+    "summary": "确认后的保费说明",
+    "nextAction": "电话回访",
+    "product": "CI",
+    "stage": "SOLUTION",
+    "intent": "B",
+    "objection": "PRICE"
+  },
+  "result": {
+    "key": "c8f6663f-e744-471c-a320-0239c022677a:44198f90-26c7-491c-a832-32a0e3710c81:1",
+    "model": "BAAI/bge-m3@5617a9f61b028005a4858fdac845db406aefb181",
+    "purge": false
+  }
+}

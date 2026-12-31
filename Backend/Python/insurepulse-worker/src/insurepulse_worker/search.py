@@ -27,17 +27,17 @@ MAPPING = {
 logger = logging.getLogger("insurepulse.search")
 
 
-def prepare(client):
-    if not client.indices.exists(index=INDEX):
+def prepare(client, index=INDEX, mapping=MAPPING):
+    if not client.indices.exists(index=index):
         client.indices.create(
-            index=INDEX,
+            index=index,
             body={
                 "settings": {"number_of_shards": 1, "number_of_replicas": 0},
-                "mappings": MAPPING,
+                "mappings": mapping,
             },
         )
-    mapping = client.indices.get_mapping(index=INDEX)[INDEX]["mappings"]
-    if mapping != MAPPING:
+    actual = client.indices.get_mapping(index=index)[index]["mappings"]
+    if actual != mapping:
         raise ValueError("Unexpected lexical schema")
 
 

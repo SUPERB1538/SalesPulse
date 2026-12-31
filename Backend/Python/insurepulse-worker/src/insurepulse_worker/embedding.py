@@ -86,8 +86,8 @@ class DenseEncoder:
             return_colbert_vecs=False,
         )
 
-    def encode(self, texts):
-        result = self.model.encode(texts, batch_size=8, max_length=2048)
+    def encode(self, texts, *, max_length=2048):
+        result = self.model.encode(texts, batch_size=8, max_length=max_length)
         return normalized(result["dense_vecs"], len(texts))
 
 

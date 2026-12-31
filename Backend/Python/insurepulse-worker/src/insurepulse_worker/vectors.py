@@ -31,12 +31,18 @@ def connect(settings):
 
 
 def prepare(db):
-    if not db.has_collection(COLLECTION):
+    prepare_collection(
+        db, COLLECTION, "chunk_id", (*FIELDS, "classification", "model"), NUMBERS
+    )
+
+
+def prepare_collection(db, collection, primary, strings, numbers):
+    if not db.has_collection(collection):
         schema = db.create_schema(auto_id=False, enable_dynamic_field=False)
-        schema.add_field("chunk_id", DataType.VARCHAR, max_length=128, is_primary=True)
-        for field in (*FIELDS, "classification", "model"):
+        schema.add_field(primary, DataType.VARCHAR, max_length=128, is_primary=True)
+        for field in strings:
             schema.add_field(field, DataType.VARCHAR, max_length=96)
-        for field in NUMBERS:
+        for field in numbers:
             schema.add_field(field, DataType.INT32)
         schema.add_field("dense", DataType.FLOAT_VECTOR, dim=DIM)
         indexes = db.prepare_index_params()
@@ -48,20 +54,20 @@ def prepare(db):
             params={"M": 16, "efConstruction": 200},
         )
         db.create_collection(
-            COLLECTION, schema=schema, index_params=indexes, consistency_level="Strong"
+            collection, schema=schema, index_params=indexes, consistency_level="Strong"
         )
     fields = {
-        field["name"]: field for field in db.describe_collection(COLLECTION)["fields"]
+        field["name"]: field for field in db.describe_collection(collection)["fields"]
     }
-    index = db.describe_index(COLLECTION, "dense_hnsw")
+    index = db.describe_index(collection, "dense_hnsw")
     if (
         fields["dense"]["params"]["dim"] != DIM
-        or not fields["chunk_id"]["is_primary"]
+        or not fields[primary]["is_primary"]
         or index["index_type"] != "HNSW"
         or index["metric_type"] != "COSINE"
     ):
         raise ValueError("Incompatible Milvus collection")
-    db.load_collection(COLLECTION, timeout=60)
+    db.load_collection(collection, timeout=60)
 
 
 def metadata(job):

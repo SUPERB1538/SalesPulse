@@ -1,10 +1,13 @@
 package com.insurepulse.identity;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
 import com.insurepulse.feedback.DraftService;
 import com.insurepulse.feedback.DraftService.DraftInput;
+import com.insurepulse.feedback.FeedbackIndexQueue;
 import com.insurepulse.feedback.FeedbackService;
 import com.insurepulse.feedback.FeedbackService.Confirmation;
 import com.insurepulse.feedback.SuggestionClient;
@@ -34,7 +37,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "AI_PORT=1")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "AI_PORT=1", "INGEST_WORKER_PASSWORD=synthetic-credential-for-worker-tests-only"})
 @EnabledIfEnvironmentVariable(named = "INSUREPULSE_INTEGRATION_TESTS", matches = "true")
 @Transactional
 class RecordAccessIntegrationTest {
@@ -241,6 +245,151 @@ class RecordAccessIntegrationTest {
         assertThat(sql.fetch("SELECT suggestion_id FROM feedback_revision").getValues(0, UUID.class))
                 .containsExactly(source.suggestionId(), source.suggestionId());
         assertThat(sql.fetchCount(sql.selectFrom("feedback_outbox"))).isEqualTo(2);
+    }
+
+    @Autowired FeedbackIndexQueue queue;
+
+    private UUID indexSample() {
+        // Isolate the test poller from real events even on a populated development DB.
+        // This policy rolls back with the fixture.
+        sql.execute("CREATE POLICY test_queue ON feedback_outbox AS RESTRICTIVE USING (tenant_id='" + tenant + "')");
+        UUID id = drafts.save(issuer, "a", UUID.randomUUID(), input("私有草稿内容")).draftId();
+        assertThat(queue.claim()).isNull();
+        published.confirm(issuer, "a", id, 1, true, UUID.randomUUID(), confirm("确认后的保费说明"));
+        return id;
+    }
+
+    private boolean report(FeedbackIndexQueue.Job job) {
+        String key = job.tenant() + ":" + job.feedback() + ":" + job.revision();
+        return queue.finish(job.lease(), key, job.model(), job.purge());
+    }
+
+    private void ready(UUID user, Integer... revisions) {
+        sql.fetchOne("SELECT set_config('insurepulse.feedback_dispatch','off',true)");
+        AccountService.bind(sql, tenant, user);
+        assertThat(sql.fetch("SELECT revision_no FROM feedback_index_ready").getValues(0, Integer.class))
+                .containsExactly(revisions);
+    }
+
+    @Test
+    void workerRoutesRequireSecretAndBindCompletionToTheExactVersion(
+            @Autowired WebApplicationContext context, @Autowired FilterChainProxy filters,
+            @Autowired ObjectMapper mapper,
+            @org.springframework.beans.factory.annotation.Value("${INGEST_WORKER_PASSWORD}") String secret) throws Exception {
+        UUID id = indexSample();
+        var mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(filters).build();
+        String root = "/internal/v1/ingest/feedback/";
+        mvc.perform(post(root + "claim")).andExpect(status().isForbidden());
+        var response = mvc.perform(post(root + "claim").header("X-Worker-Key", secret))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(response.getHeader("Cache-Control")).contains("no-store");
+        var job = mapper.readValue(response.getContentAsByteArray(), FeedbackIndexQueue.Job.class);
+        assertThat(job.feedback()).isEqualTo(id);
+        assertThat(job.summary()).isEqualTo("确认后的保费说明");
+        assertThat(job.purge()).isFalse();
+        assertThat(queue.claim()).isNull();
+        String path = root + job.lease() + "/result";
+        var fixture = mapper.readTree(Files.readString(Path.of("../../contracts/feedback-index.json")));
+        var expected = fixture.get("job");
+        String reference = fixture.toString()
+                .replace(expected.get("tenant").asString(), tenant.toString())
+                .replace(expected.get("feedback").asString(), id.toString())
+                .replace(expected.get("lease").asString(), job.lease().toString());
+        var contract = mapper.readTree(reference);
+        assertThat(mapper.readTree(response.getContentAsByteArray())).isEqualTo(contract.get("job"));
+        String result = contract.get("result").toString();
+        mvc.perform(post(path).header("X-Worker-Key", secret).contentType("application/json")
+                .content(result.replace(":1\"", ":2\""))).andExpect(status().isConflict());
+        ready(a);
+        mvc.perform(post(path).header("X-Worker-Key", secret).contentType("application/json")
+                .content(result)).andExpect(status().isNoContent());
+        assertThat(report(job)).isFalse();
+        ready(a, 1);
+        ready(b);
+        ready(lead, 1);
+        sql.execute("DELETE FROM scope_grant WHERE tenant_id=? AND membership_id=?", tenant, lead);
+        ready(lead);
+        assertThat(sql.execute("UPDATE feedback_outbox SET state='PENDING'")).isZero();
+    }
+
+    @Test
+    void revisionImmediatelyHidesOldHitsAndPurgeCannotDeleteTheNewVersion() {
+        UUID id = indexSample();
+        assertThat(report(queue.claim())).isTrue();
+        ready(lead, 1);
+        published.confirm(issuer, "a", id, 1, false, UUID.randomUUID(), confirm("已更正"));
+        ready(lead);
+        var purge = queue.claim();
+        assertThat(purge.purge()).isTrue();
+        assertThat(purge.summary()).isNull();
+        assertThat(purge.revision()).isOne();
+        var latest = queue.claim();
+        assertThat(latest.revision()).isEqualTo(2);
+        assertThat(latest.summary()).isEqualTo("已更正");
+        assertThat(report(latest)).isTrue();
+        assertThat(report(purge)).isTrue();
+        ready(lead, 2);
+        assertThat(queue.claim()).isNull();
+    }
+
+    @Test
+    void changedOrRevokedDuringIndexingCannotBecomeReady() {
+        UUID id = indexSample();
+        var old = queue.claim();
+        published.confirm(issuer, "a", id, 1, false, UUID.randomUUID(), confirm("修订版"));
+        assertThat(report(old)).isFalse();
+        var latest = queue.claim();
+        assertThat(latest.revision()).isEqualTo(2);
+        sql.execute("UPDATE account SET enabled=false WHERE tenant_id=? AND id=?", tenant, a);
+        assertThat(report(latest)).isFalse();
+        for (int i = 0; i < 2; i++) {
+            var purge = queue.claim();
+            assertThat(purge.purge()).isTrue();
+            assertThat(purge.summary()).isNull();
+            assertThat(report(purge)).isTrue();
+        }
+        ready(lead);
+    }
+
+    @Test
+    void recoversAbandonedLeasesAndCleansUpAfterBoundedRetries() {
+        indexSample();
+        var abandoned = queue.claim();
+        sql.execute("UPDATE feedback_outbox SET lease_until=statement_timestamp() WHERE lease_id=?", abandoned.lease());
+        for (int attempt = 2; attempt <= 5; attempt++) {
+            var job = queue.claim();
+            assertThat(job.purge()).isFalse();
+            assertThat(job.lease()).isNotEqualTo(abandoned.lease());
+            assertThat(report(abandoned)).isFalse();
+            assertThat(queue.retry(job.lease())).isTrue();
+            assertThat(queue.claim()).isNull();
+            sql.execute("UPDATE feedback_outbox SET available_at=statement_timestamp() WHERE tenant_id=?", tenant);
+        }
+        var purge = queue.claim();
+        assertThat(purge.purge()).isTrue();
+        assertThat(report(purge)).isTrue();
+        assertThat(queue.claim()).isNull();
+        assertThat(sql.fetchValue("SELECT state FROM feedback_outbox WHERE tenant_id=?", tenant)).isEqualTo("FAILED");
+        ready(a);
+    }
+
+    @Test
+    void supersededPendingJobAndRevokedOwnerNeverReleaseText() {
+        UUID id = indexSample();
+        published.confirm(issuer, "a", id, 1, false, UUID.randomUUID(), confirm("新版本"));
+        var old = queue.claim();
+        assertThat(old.purge()).isTrue();
+        assertThat(old.summary()).isNull();
+        assertThat(queue.retry(old.lease())).isTrue();
+        sql.execute("UPDATE account SET enabled=false WHERE tenant_id=? AND id=?", tenant, a);
+        var latest = queue.claim();
+        assertThat(latest.purge()).isTrue();
+        assertThat(latest.nextAction()).isNull();
+        assertThat(report(latest)).isTrue();
+        sql.execute("UPDATE feedback_outbox SET available_at=statement_timestamp() WHERE tenant_id=?", tenant);
+        assertThat(report(queue.claim())).isTrue();
+        assertThat(queue.claim()).isNull();
+        ready(lead);
     }
 
     private Confirmation confirm(String summary) {

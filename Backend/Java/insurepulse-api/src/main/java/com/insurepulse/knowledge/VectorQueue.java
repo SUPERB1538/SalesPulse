@@ -16,7 +16,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 @Transactional
 class VectorQueue {
-    static final String MODEL = "BAAI/bge-m3@5617a9f61b028005a4858fdac845db406aefb181";
+    static final String MODEL = com.insurepulse.config.EmbeddingModel.BGE_M3;
     record Lease(UUID tenant, UUID document, int version, UUID owner, UUID token, int attempts) {}
     record Job(UUID lease, UUID tenant, UUID base, UUID department, UUID owner, UUID document,
                int version, String classification, String model, Part[] parts) {}

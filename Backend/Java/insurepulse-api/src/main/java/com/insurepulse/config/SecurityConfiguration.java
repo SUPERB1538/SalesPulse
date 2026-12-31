@@ -40,7 +40,9 @@ public class SecurityConfiguration {
                                 "/internal/v1/ingest/vectors/claim", "/internal/v1/ingest/vectors/{lease}/result",
                                 "/internal/v1/ingest/vectors/{lease}/retry",
                                 "/internal/v1/ingest/search/claim", "/internal/v1/ingest/search/{lease}/result",
-                                "/internal/v1/ingest/search/{lease}/retry")
+                                "/internal/v1/ingest/search/{lease}/retry",
+                                "/internal/v1/ingest/feedback/claim", "/internal/v1/ingest/feedback/{lease}/result",
+                                "/internal/v1/ingest/feedback/{lease}/retry")
                         .access((authentication, context) -> {
                             String value = context.getRequest().getHeader("X-Worker-Key");
                             return new AuthorizationDecision(expected.length >= 32 && value != null

@@ -7,7 +7,7 @@
 | Day 1 已完成 | 快速录入与私人草稿 | 保存、回读、编辑、并发重试和账户隔离 |
 | Day 2 已完成 | Python 生成结构化建议，Java 复查权限和版本，React 展示预览 | 低确定度字段标为待确认，原文保持不变 |
 | Day 3 已完成 | 本人确认发布 | Java 事务写入正式反馈、修订、ACL、审计和 Outbox，拒绝非法状态变更 |
-| Day 4 计划 | Worker 写入 Milvus 和 OpenSearch | 只索引已确认版本，能重试并排除过期版本 |
+| Day 4 已完成 | Worker 写入 Milvus 和 OpenSearch | 只索引已确认版本，能重试并排除过期版本 |
 | Day 5 计划 | 发布状态与端到端验收 | 两名销售互不可见，主管见直属下属已确认记录，验证双路召回及延迟 |
 
 ## Day 1 本机复现
@@ -120,7 +120,7 @@ Java 启动时由 Flyway 应用 V10。沿用 Day 1 的本地启动方式和合�
 
 两种写入都要求 UUID 格式的 `Idempotency-Key`、`confirmed=true` 和非空 `summary`。相同请求重试返回原结果。复用同一个键提交不同内容、使用过期版本或重复发布返回 409。疑似敏感信息返回 422。建议生成时只记录来源标识、草稿版本、规则和模型版本等元数据。采用建议发布时，服务端校验 `suggestionId` 所属草稿和版本。
 
-发布事务写入正式反馈、访问授权和首版内容。每次插入修订都由 PostgreSQL 触发器写入审计及一条 `PENDING` 事件。事件不携带反馈正文。任一写入失败会回滚整个事务。Day 4 再由 Worker 消费事件并更新 Milvus 和 OpenSearch，当前发布成功仅表示数据库已提交。
+发布事务写入正式反馈、访问授权和首版内容。每次插入修订都由 PostgreSQL 触发器写入审计及一条 `PENDING` 事件。事件不携带反馈正文。任一写入失败会回滚整个事务。发布成功表示数据库已提交，Worker 随后异步消费事件并更新 Milvus 和 OpenSearch。
 
 ### 验证结果
 
@@ -128,3 +128,37 @@ Java 启动时由 Flyway 应用 V10。沿用 Day 1 的本地启动方式和合�
 - Spring MockMvc 使用模拟的 JWT 解码器、实际安全过滤器及 PostgreSQL，覆盖发布和更正。集成测试还覆盖权限撤销、版本冲突、重复提交和 Outbox 故障回滚。
 - Chrome 离线检查覆盖 320、390、768、1440 像素宽度，使用模拟接口验证核对、失败重试和修订历史。未进行浏览器经 Keycloak 登录的在线端到端验收。
 - 另用合成样例通过 Python 建议适配器实测 DeepSeek，成功获得符合契约的结构化建议。模型和密钥由本机环境提供，自动化测试无需外部模型密钥。
+
+## Day 4 销售反馈双索引
+
+承接 Day 3 提交 `8a17874`。[V11 迁移](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V11__feedback_dual_index.sql) 从审计记录补齐已有事件的发布人。Java 通过 [反馈任务队列](../../Backend/Java/insurepulse-api/src/main/java/com/insurepulse/feedback/FeedbackIndexQueue.java) 分发任务，[Python Worker](../../Backend/Python/insurepulse-worker/src/insurepulse_worker/feedback.py) 只通过受保护的内部接口访问任务。
+
+### 本机使用
+
+沿用 W3 的七项 Compose 依赖、`INGEST_WORKER_PASSWORD`、OpenSearch CA 和本地 BGE-M3。可通过根目录 `.env` 的 `BGE_M3_DIR` 指定模型目录。先启动 Java，再从仓库根目录另开终端运行以下命令。反馈索引不依赖 DeepSeek 和 Python AI 服务。
+
+```powershell
+./Backend/Python/dev.ps1 feedback
+```
+
+如只想处理一条任务，使用 `./Backend/Python/dev.ps1 feedback-once`。首次执行会按锁文件准备向量依赖。内部 POST 接口位于 `/internal/v1/ingest/feedback`，包括 `/claim`、`/{lease}/result` 和 `/{lease}/retry`。两端使用[共用契约](../../Backend/contracts/feedback-index.json)核对字段。
+
+### 写入和失效规则
+
+1. 任务按租户、反馈 ID 和修订号唯一确定。Java 使用行锁跳过其他进程已领取的任务，签发 5 分钟租约，在领取和回报时按发布人身份重新检查行级权限和最新修订号。清理任务只下发定位信息。
+2. 两侧主键均为 `租户ID:反馈ID:修订号`。索引文本为人工核对后的摘要和下一步，标签包括产品、阶段、意向和异议。私人草稿、未确认建议、客户编号和原文独立字段不进入索引。摘要仍可能包含用户确认的原文片段。
+3. `insurepulse_feedback_m3_5617a9f61b02_v1` 保存 1024 维 BGE-M3 向量及定位元数据，采用 HNSW 和 COSINE。全文索引 `insurepulse_feedback_smartcn_v1` 使用 SmartCN 和 BM25。两侧均与知识库分开。Worker 回读核对 Milvus 元数据和 OpenSearch 文档后才提交成功回报。
+4. 正常流程为 `PENDING → INDEXING → READY`。单侧写入失败或回读不符时，按相同键重试，依次等待 10、20、40、80 秒。租约超时可重新领取。第 5 次写入失败后清理残留，成功清理后标为 `FAILED`。清理失败会延迟重试。
+5. 更正提交后，PostgreSQL 视图 `feedback_index_ready` 立即排除旧版，新版双侧完成前该条反馈不会出现在视图中。Worker 异步按精确主键清理旧版。检索调用方应从该视图取得当前用户可见的版本清单，按清单过滤两路候选，再用当前身份复核命中项。索引返回的 ID 和版本本身不授予阅读权限。
+
+### 验证结果
+
+在本机依赖和模型已准备好时，复用 Day 2 的验证命令，并执行下列真实双索引检查。脚本使用随机租户及反馈 ID，结束时清理该样例的两个修订版本。
+
+```powershell
+uv --directory Backend/Python/insurepulse-worker run --offline --locked --extra vector python tests/feedback_smoke.py
+```
+
+- Java 72 项、Python 94 项、前端 13 项全部通过，另通过 Ruff、OpenAPI、TypeScript、生产构建和离线 Chrome 交互检查。
+- Spring 安全过滤器与 PostgreSQL 验证内部认证、版本绑定、权限撤销、租约回收、重试上限和旧版失效。Python 故障用例覆盖单侧失败、回读不符及清理不完整。
+- 本机 GPU 实测 BGE-M3、Milvus 和 OpenSearch。两路召回指定版本，重复写入及重复清理均通过，跨租户、空授权和错误版本均无命中。该小样本只验证功能。Day 5 继续验证前端发布状态、带登录身份的完整流程和检索延迟。

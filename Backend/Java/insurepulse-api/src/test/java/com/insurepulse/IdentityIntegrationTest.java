@@ -126,7 +126,9 @@ class IdentityIntegrationTest {
                 "vectors/claim", "vectors/00000000-0000-0000-0000-000000000000/result",
                 "vectors/00000000-0000-0000-0000-000000000000/retry",
                 "search/claim", "search/00000000-0000-0000-0000-000000000000/result",
-                "search/00000000-0000-0000-0000-000000000000/retry"}) {
+                "search/00000000-0000-0000-0000-000000000000/retry",
+                "feedback/claim", "feedback/00000000-0000-0000-0000-000000000000/result",
+                "feedback/00000000-0000-0000-0000-000000000000/retry"}) {
             var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/internal/v1/ingest/" + path))
                     .header("Authorization", "Bearer " + sign(claims(), signer))
                     .header("X-Worker-Key", "wrong")

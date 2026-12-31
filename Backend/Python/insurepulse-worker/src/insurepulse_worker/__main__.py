@@ -47,11 +47,22 @@ def main() -> None:
     parser.add_argument(
         "--search-once", action="store_true", help="Poll for one index job"
     )
+    parser.add_argument(
+        "--feedback", action="store_true", help="Maintain confirmed feedback indexes"
+    )
+    parser.add_argument(
+        "--feedback-once", action="store_true", help="Poll for one feedback revision"
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     stop = Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
+    if args.feedback or args.feedback_once:
+        from .feedback import run_feedback
+
+        run_feedback(stop, args.feedback_once)
+        return
     if args.search or args.search_once:
         from .search import run_search
 
