@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -31,6 +32,19 @@ class FeedbackController {
     @Operation(summary = "读取最近 50 条可见的正式反馈", operationId = "recentFeedback")
     List<PublishedFeedback> list(@AuthenticationPrincipal Jwt jwt) {
         return service.recent(jwt.getClaimAsString("iss"), jwt.getSubject());
+    }
+
+    @GetMapping("/indexed")
+    @Operation(summary = "分页读取当前可检索的反馈标识和版本，每页最多 50 条", operationId = "indexedFeedback")
+    List<FeedbackService.FeedbackRef> indexed(@AuthenticationPrincipal Jwt jwt,
+                                              @RequestParam(required = false) UUID after) {
+        return service.indexed(jwt.getClaimAsString("iss"), jwt.getSubject(), after);
+    }
+
+    @GetMapping("/{id}/revisions/{revision}/evidence")
+    @Operation(summary = "核验检索命中的当前版本及阅读权限", operationId = "feedbackEvidence")
+    PublishedFeedback evidence(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable int revision) {
+        return service.evidence(jwt.getClaimAsString("iss"), jwt.getSubject(), id, revision);
     }
 
     @GetMapping("/{id}/revisions")

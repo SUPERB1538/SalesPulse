@@ -155,7 +155,7 @@ export default function Feedback({ account }: { account: string }) {
               id={input.draftId} version={input.baseVersion} source={input} onDenied={failure}
               saved={() => {
                 reset()
-                setNotice('反馈已发布，等待索引。')
+                setNotice('反馈已发布。')
                 showPublished(true)
                 void list.refetch()
               }}/>}

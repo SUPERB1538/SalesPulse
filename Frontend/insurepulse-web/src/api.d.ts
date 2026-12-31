@@ -136,6 +136,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback/{id}/revisions/{revision}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 核验检索命中的当前版本及阅读权限 */
+        get: operations["feedbackEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/feedback/{id}/revisions/{version}/revise": {
         parameters: {
             query?: never;
@@ -216,6 +233,23 @@ export interface paths {
         put?: never;
         /** 为本人当前草稿生成待确认建议，只记录来源，不发布 */
         post: operations["suggestFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/indexed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页读取当前可检索的反馈标识和版本，每页最多 50 条 */
+        get: operations["indexedFeedback"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -469,6 +503,12 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
+        FeedbackRef: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            revision: number;
+        };
         FeedbackSuggestion: {
             /** @enum {string} */
             customerStage?: "LEAD" | "NEEDS_CONFIRMED" | "SOLUTION" | "PROPOSAL" | "APPLICATION" | "WON" | "LOST" | "ON_HOLD";
@@ -546,6 +586,10 @@ export interface components {
             customerStage?: "LEAD" | "NEEDS_CONFIRMED" | "SOLUTION" | "PROPOSAL" | "APPLICATION" | "WON" | "LOST" | "ON_HOLD";
             /** Format: uuid */
             id: string;
+            /** Format: date-time */
+            indexedAt?: string;
+            /** @enum {string} */
+            indexState: "PENDING" | "INDEXING" | "RETRYING" | "READY" | "FAILED" | "SUPERSEDED";
             /** @enum {string} */
             intentLevel?: "A" | "B" | "C" | "D";
             /** Format: date-time */
@@ -838,6 +882,29 @@ export interface operations {
             };
         };
     };
+    feedbackEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PublishedFeedback"];
+                };
+            };
+        };
+    };
     reviseFeedback: {
         parameters: {
             query?: never;
@@ -983,6 +1050,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["FeedbackSuggestion"];
+                };
+            };
+        };
+    };
+    indexedFeedback: {
+        parameters: {
+            query?: {
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["FeedbackRef"][];
                 };
             };
         };

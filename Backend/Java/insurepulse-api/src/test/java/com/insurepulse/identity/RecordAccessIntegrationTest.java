@@ -10,6 +10,7 @@ import com.insurepulse.feedback.DraftService.DraftInput;
 import com.insurepulse.feedback.FeedbackIndexQueue;
 import com.insurepulse.feedback.FeedbackService;
 import com.insurepulse.feedback.FeedbackService.Confirmation;
+import com.insurepulse.feedback.FeedbackService.IndexState;
 import com.insurepulse.feedback.SuggestionClient;
 import com.insurepulse.feedback.SuggestionController;
 import org.jooq.DSLContext;
@@ -371,6 +372,8 @@ class RecordAccessIntegrationTest {
         assertThat(queue.claim()).isNull();
         assertThat(sql.fetchValue("SELECT state FROM feedback_outbox WHERE tenant_id=?", tenant)).isEqualTo("FAILED");
         ready(a);
+        assertThat(published.recent(issuer, "lead").get(0).indexState()).isEqualTo(IndexState.FAILED);
+        assertThat(published.indexed(issuer, "a", null)).isEmpty();
     }
 
     @Test
@@ -390,6 +393,45 @@ class RecordAccessIntegrationTest {
         assertThat(report(queue.claim())).isTrue();
         assertThat(queue.claim()).isNull();
         ready(lead);
+    }
+
+    @Test
+    void statusIsScopedAndFailureDoesNotErasePublishedFeedback() {
+        UUID id = indexSample();
+        ready(lead);
+        assertThat(published.recent(issuer, "lead").get(0).indexState()).isEqualTo(IndexState.PENDING);
+        var job = queue.claim();
+        ready(lead);
+        assertThat(sql.fetch("SELECT * FROM feedback_outbox")).isEmpty();
+        assertThat(published.recent(issuer, "lead").get(0).indexState()).isEqualTo(IndexState.INDEXING);
+        assertThat(queue.retry(job.lease())).isTrue();
+        ready(lead);
+        assertThat(published.recent(issuer, "lead").get(0).indexState()).isEqualTo(IndexState.RETRYING);
+        assertThat(published.indexed(issuer, "a", null)).isEmpty();
+        assertThatThrownBy(() -> published.evidence(issuer, "a", id, 1)).isInstanceOf(ResponseStatusException.class);
+        assertThat(published.recent(issuer, "b")).isEmpty();
+    }
+
+    @Test
+    void evidenceIsRecheckedAfterARevisionOrAnAclChange() {
+        UUID id = indexSample();
+        assertThat(report(queue.claim())).isTrue();
+        ready(lead, 1);
+        assertThat(published.indexed(issuer, "lead", null)).containsExactly(new FeedbackService.FeedbackRef(id, 1));
+        assertThat(published.indexed(issuer, "lead", id)).isEmpty();
+        assertThat(published.indexed(issuer, "b", null)).isEmpty();
+        assertThat(published.indexed(issuer, "admin", null)).isEmpty();
+        var hit = published.evidence(issuer, "lead", id, 1);
+        assertThat(hit.indexState()).isEqualTo(IndexState.READY);
+        assertThat(hit.indexedAt()).isAfterOrEqualTo(hit.confirmedAt());
+        assertThatThrownBy(() -> published.evidence(issuer, "b", id, 1)).isInstanceOf(ResponseStatusException.class);
+        sql.execute("DELETE FROM scope_grant WHERE tenant_id=? AND membership_id=?", tenant, lead);
+        assertThatThrownBy(() -> published.evidence(issuer, "lead", id, 1)).isInstanceOf(ResponseStatusException.class);
+        published.confirm(issuer, "a", id, 1, false, UUID.randomUUID(), confirm("更正后的说明"));
+        assertThat(published.indexed(issuer, "a", null)).isEmpty();
+        assertThatThrownBy(() -> published.evidence(issuer, "a", id, 1)).isInstanceOf(ResponseStatusException.class);
+        assertThat(published.history(issuer, "a", id)).extracting(FeedbackService.PublishedFeedback::indexState)
+                .containsExactly(IndexState.PENDING, IndexState.SUPERSEDED);
     }
 
     private Confirmation confirm(String summary) {
@@ -429,7 +471,11 @@ class RecordAccessIntegrationTest {
         var second = published.confirm(issuer, "a", id, 1, false, edit, confirm("更正"));
         assertThat(published.confirm(issuer, "a", id, 1, true, key, confirm("初版"))).isEqualTo(first);
         assertThat(published.confirm(issuer, "a", id, 1, false, edit, confirm("更正"))).isEqualTo(second);
-        assertThat(published.history(issuer, "a", id)).containsExactly(second, first);
+        var versions = published.history(issuer, "a", id);
+        assertThat(versions).hasSize(2);
+        assertThat(versions.get(0)).isEqualTo(second);
+        assertThat(versions.get(1).indexState()).isEqualTo(IndexState.SUPERSEDED);
+        assertThat(versions.get(1)).usingRecursiveComparison().ignoringFields("indexState").isEqualTo(first);
         assertThat(published.recent(issuer, "a")).containsExactly(second);
         assertThat(sql.fetch("SELECT action FROM feedback_audit ORDER BY revision_no").getValues(0, String.class))
                 .containsExactly("PUBLISH", "REVISE");

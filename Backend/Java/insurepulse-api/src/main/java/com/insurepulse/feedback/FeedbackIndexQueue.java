@@ -28,6 +28,9 @@ public class FeedbackIndexQueue {
     }
 
     private void dispatch() {
+        // This short single-row poll expands multiple RLS predicates. Compiling them on
+        // every claim costs more than executing the query. Never change the pooled session.
+        sql.execute("SET LOCAL jit = off");
         sql.fetchOne("SELECT set_config('insurepulse.feedback_dispatch', 'on', true)");
     }
 

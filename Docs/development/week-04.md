@@ -8,7 +8,7 @@
 | Day 2 已完成 | Python 生成结构化建议，Java 复查权限和版本，React 展示预览 | 低确定度字段标为待确认，原文保持不变 |
 | Day 3 已完成 | 本人确认发布 | Java 事务写入正式反馈、修订、ACL、审计和 Outbox，拒绝非法状态变更 |
 | Day 4 已完成 | Worker 写入 Milvus 和 OpenSearch | 只索引已确认版本，能重试并排除过期版本 |
-| Day 5 计划 | 发布状态与端到端验收 | 两名销售互不可见，主管见直属下属已确认记录，验证双路召回及延迟 |
+| Day 5 已完成 | 发布状态与端到端验收 | 两名销售互不可见，主管见直属下属已确认记录，验证双路召回及延迟 |
 
 ## Day 1 本机复现
 
@@ -161,4 +161,39 @@ uv --directory Backend/Python/insurepulse-worker run --offline --locked --extra 
 
 - Java 72 项、Python 94 项、前端 13 项全部通过，另通过 Ruff、OpenAPI、TypeScript、生产构建和离线 Chrome 交互检查。
 - Spring 安全过滤器与 PostgreSQL 验证内部认证、版本绑定、权限撤销、租约回收、重试上限和旧版失效。Python 故障用例覆盖单侧失败、回读不符及清理不完整。
-- 本机 GPU 实测 BGE-M3、Milvus 和 OpenSearch。两路召回指定版本，重复写入及重复清理均通过，跨租户、空授权和错误版本均无命中。该小样本只验证功能。Day 5 继续验证前端发布状态、带登录身份的完整流程和检索延迟。
+- 本机 GPU 实测 BGE-M3、Milvus 和 OpenSearch。两路召回指定版本，重复写入及重复清理均通过，跨租户、空授权和错误版本均无命中。该小样本只验证功能。Day 5 验证前端发布状态、带登录身份的完整流程和检索延迟。
+
+## Day 5 发布状态与端到端验收
+
+承接 [Day 4 提交](https://github.com/SUPERB1538/SalesPulse/commit/ba4f7186b3e0a3852b44ca2b8934ae3ac69ccdc9)。Java 启动时运行 [V12 迁移](../../Backend/Java/insurepulse-api/src/main/resources/db/migration/V12__feedback_index_progress.sql)。已发布列表会显示「等待索引」「索引中」「等待重试」「可检索」或「暂不可检索」。有任务在处理时，前台每 3 秒刷新一次，其他情况下每 30 秒刷新一次，也可手动刷新。失败时原记录仍可阅读，无需重复发布。历史记录标明已被更正版替代的版本。
+
+### 授权边界
+
+- 发布和更正返回写入时的回执。相同幂等键重放仍返回原回执。查询列表或版本历史时，`indexState` 反映实时进度，`indexedAt` 记录双索引完成时间。主管只可查询当前获准的直属下属反馈，不能读取活动租约。
+- `GET /api/v1/feedback/indexed` 通过 PostgreSQL 的 `feedback_index_ready` 视图返回可见且可检索的反馈 ID 和修订号，每页最多 50 条，后续用 `?after={id}` 传入上页最后一个 ID。只使用当前身份的租户和授权清单过滤 Milvus 和 OpenSearch。
+- `GET /api/v1/feedback/{id}/revisions/{revision}/evidence` 在读取命中内容时重新检查权限、当前版本和双侧完成状态。未授权、已更正或尚未完成索引的版本均返回 404。即使刚获得过授权清单，也不能绕过这一步。
+
+### 隔离验收
+
+准备 W2 的本机 Keycloak 测试账号、七项 Compose 依赖、Chrome、已缓存的 Worker 向量依赖、本地 BGE-M3 和 OpenSearch CA。先留出本机登录回调端口，默认 5173。在仓库根目录用 PowerShell 7 执行以下命令。
+
+```powershell
+./Backend/Java/insurepulse-api/dev.ps1 feedback-e2e
+```
+
+脚本创建随机命名的临时 PostgreSQL 数据库并应用全部迁移，在随机端口运行 Spring 测试实例。[浏览器验收](../../Frontend/insurepulse-web/scripts/publication-smoke.mjs) 在 Chrome 中加载生产构建，回调监听器只接收本机登录跳转。四个独立会话使用真实 Keycloak 登录，手动核对并发布合成反馈。[验收 Worker](../../Backend/Python/insurepulse-worker/tests/feedback_acceptance.py) 通过实际内部接口领取任务、写入并回读两侧索引，按精确主键清理本次样例。脚本结束时释放临时数据库和回调端口。全程无需启动开发服务或调用外部大模型。
+
+### 本机结果
+
+| 测量区间 | 样本 | P95 |
+| --- | ---: | ---: |
+| 已保存草稿从提交确认到收到 HTTP 回执 | 20 | 32 ms |
+| PostgreSQL 确认时间到双索引成功回报时间，含排队 | 20 | 3,066 ms |
+| 获取授权清单、编码查询、两路召回和 Java 证据复核 | 20 | 328 ms |
+
+连续发布 20 条合成反馈，使用已预热的本机 GPU 和单个 Worker。检索时在 22 条当前可见记录中交替使用两条查询，两个引擎的首条命中都与预期版本一致。P95 取 20 个值升序排列的第 19 个。数据不含模型冷启动或人工填写时间，只反映本机小样本。
+
+首次连续发布时，部分任务排队超过 40 秒。任务领取 SQL 展开多层行级权限条件后，即时编译增加了单条处理时间。仅在任务事务内使用 `SET LOCAL jit = off` 后，同等负载通过验收，不改变全局 PostgreSQL 配置或行级权限。
+
+- 两名销售互不可见，主管不能读取私人草稿或代改正式反馈，可读取两名直属销售确认的内容。管理员无客户反馈权限。更正后，旧版本的证据请求返回 404。
+- Java 常规测试 74 项、Python 94 项、前端 13 项，以及独立端到端验收 1 项通过。另通过 OpenAPI、TypeScript、生产构建、Ruff 和四档页面宽度的离线 Chrome 测试。

@@ -33,7 +33,7 @@ public class LocalAccountSeed implements ApplicationRunner {
         this.sql = sql;
         this.issuer = issuer;
         this.subjects = directory.subjects();
-        if (!database.matches("jdbc:postgresql://127[.]0[.]0[.]1:[0-9]+/insurepulse")
+        if (!database.matches("jdbc:postgresql://127[.]0[.]0[.]1:[0-9]+/insurepulse(?:_w4_[0-9a-f]{32})?")
                 || !issuer.matches("http://127[.]0[.]0[.]1:[0-9]+/realms/insurepulse")
                 || !issuer.equals(directory.issuer())
                 || !subjects.keySet().equals(Set.of("sales-a", "sales-b", "lead-c", "admin-d"))

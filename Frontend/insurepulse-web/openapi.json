@@ -1013,6 +1013,92 @@
         ]
       }
     },
+    "/api/v1/feedback/{id}/revisions/{revision}/evidence": {
+      "get": {
+        "tags": [
+          "feedback-controller"
+        ],
+        "summary": "核验检索命中的当前版本及阅读权限",
+        "operationId": "feedbackEvidence",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishedFeedback"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/feedback/indexed": {
+      "get": {
+        "tags": [
+          "feedback-controller"
+        ],
+        "summary": "分页读取当前可检索的反馈标识和版本，每页最多 50 条",
+        "operationId": "indexedFeedback",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FeedbackRef"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/feedback/drafts/{id}": {
       "get": {
         "tags": [
@@ -1511,12 +1597,28 @@
           },
           "canRevise": {
             "type": "boolean"
+          },
+          "indexState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "INDEXING",
+              "RETRYING",
+              "READY",
+              "FAILED",
+              "SUPERSEDED"
+            ]
+          },
+          "indexedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
           "canRevise",
           "confirmedAt",
           "id",
+          "indexState",
           "owner",
           "rawMessage",
           "revision",
@@ -1810,6 +1912,23 @@
             "type": "string"
           }
         }
+      },
+      "FeedbackRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "id",
+          "revision"
+        ]
       },
       "DraftSummary": {
         "type": "object",

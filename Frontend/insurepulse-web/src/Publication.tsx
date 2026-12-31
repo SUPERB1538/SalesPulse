@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, History, RefreshCw, X } from 'lucide-react'
+import { CheckCircle2, ChevronDown, Clock3, History, RefreshCw, TriangleAlert, X } from 'lucide-react'
 import type { components } from './api'
 import { api, ApiError, read } from './session'
 import { products, type DraftInput } from './feedback'
@@ -112,6 +112,21 @@ export function Review({ source, suggestion, close, saved, onDenied }: ReviewPro
   </dialog>, document.body)
 }
 
+const indexLabels: Record<Published['indexState'], string> = {
+  PENDING: '等待索引', INDEXING: '索引中', RETRYING: '等待重试', READY: '可检索',
+  FAILED: '暂不可检索', SUPERSEDED: '已被更正版替代',
+}
+
+function IndexProgress({ row }: { row: Published }) {
+  const state = row.indexState
+  const Icon = state === 'READY' ? CheckCircle2 : state === 'FAILED' ? TriangleAlert :
+    state === 'SUPERSEDED' ? History : Clock3
+  return <span className="index-progress" data-state={state} aria-live="polite"
+    title={state === 'READY' && row.indexedAt ? '索引完成于 ' + dateTime.format(new Date(row.indexedAt)) : undefined}>
+    <Icon size={14} aria-hidden="true"/>{indexLabels[state]}
+  </span>
+}
+
 function Details({ row }: { row: Published }) {
   return <div className="feedback-details">
     <p>{row.summary}</p>
@@ -130,6 +145,7 @@ function Revisions({ id, revision }: { id: string, revision: number }) {
   if (history.error) return <p role="alert">历史记录暂不可见。</p>
   return <div className="revision-list">{history.data?.map(item => <section key={item.revision}>
     <strong>第 {item.revision} 版 · {dateTime.format(new Date(item.confirmedAt))}</strong>
+    {item.indexState === 'SUPERSEDED' && <IndexProgress row={item}/>}
     <Details row={item}/>
   </section>) ?? '正在读取…'}</div>
 }
@@ -138,8 +154,10 @@ export function Publications({ account, notice }: { account: string, notice: str
   const [expanded, expand] = useState<string>()
   const [editing, edit] = useState<Published>()
   const [message, setMessage] = useState(notice)
-  const list = useQuery({
-    queryKey: ['published-feedback', account], retry: false, gcTime: 0, refetchInterval: 30000,
+  const list = useQuery<Published[]>({
+    queryKey: ['published-feedback', account], retry: false, gcTime: 0,
+    refetchInterval: query => query.state.data?.some(row =>
+      ['PENDING', 'INDEXING', 'RETRYING'].includes(row.indexState)) ? 3000 : 30000,
     queryFn: ({ signal }) => read<Published[]>(endpoint, signal),
   })
 
@@ -154,8 +172,10 @@ export function Publications({ account, notice }: { account: string, notice: str
       list.data.map(row => <article key={row.id}>
         <div className="published-meta"><strong>{row.owner} · {row.customerRef || '未关联客户'}</strong>
           {row.productCode && <span>{products[row.productCode]}</span>}
+          <IndexProgress row={row}/>
           <time>{dateTime.format(new Date(row.confirmedAt))} · 第 {row.revision} 版</time>
         </div>
+        {row.indexState === 'FAILED' && <p className="index-warning">反馈已保存，索引未完成。请联系管理员排查，无需重复发布。</p>}
         <Details row={row}/>
         <details><summary><ChevronDown size={15}/>跟进原文</summary><blockquote>{row.rawMessage}</blockquote></details>
         <div className="published-controls">
@@ -170,7 +190,7 @@ export function Publications({ account, notice }: { account: string, notice: str
         onDenied={() => { edit(undefined); void list.refetch() }}
         saved={item => {
           edit(undefined)
-          setMessage('已保存第 ' + item.revision + ' 版，等待索引。')
+          setMessage('已保存第 ' + item.revision + ' 版。')
           void list.refetch()
         }}/>}
   </section>

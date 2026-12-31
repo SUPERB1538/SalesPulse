@@ -68,6 +68,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/identity", "/api/v1/auth/me",
                                 "/api/v1/access/records", "/api/v1/access/records/{id}").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/feedback", "/api/v1/feedback/{id}/revisions",
+                                "/api/v1/feedback/indexed", "/api/v1/feedback/{id}/revisions/{revision}/evidence",
                                 "/api/v1/feedback/drafts",
                                 "/api/v1/feedback/drafts/{id}").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/feedback/drafts",

@@ -68,6 +68,8 @@ try {
       if (submissions.length === 1) return route.fulfill({status:503, json:{}})
       const revision = { ...command, id: draft.draftId, revision: revisions.length + 1,
         owner: '销售 A', rawMessage: draft.rawMessage, confirmedAt: draft.savedAt, canRevise: true }
+      revision.indexState = 'PENDING'
+      if (revisions.length) revisions[0].indexState = 'SUPERSEDED'
       revisions.unshift(revision)
       return route.fulfill({json:revision})
     }
@@ -119,6 +121,18 @@ try {
   assert.equal(revisions[0].suggestionId, suggestionId)
   assert.equal(revisions[0].nextActionDueAt, '2027-01-27T14:30:00+08:00')
   assert.ok(!('rawMessage' in submissions[0].command))
+  await page.getByText('等待索引', { exact: true }).waitFor()
+  revisions[0].indexState = 'INDEXING'
+  await page.getByText('索引中', { exact: true }).waitFor()
+  for (const [state, label] of [['RETRYING', '等待重试'], ['FAILED', '暂不可检索'], ['READY', '可检索']]) {
+    revisions[0].indexState = state
+    await button('刷新反馈').click()
+    await page.getByText(label, { exact: true }).waitFor()
+  }
+  for (const width of [1440, 768, 390, 320]) {
+    await page.setViewportSize({width,height:920})
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }
   await button('更正反馈').click()
   await dialog.getByLabel('摘要').fill('再次核对后的摘要')
   await dialog.getByRole('checkbox').check()
@@ -126,6 +140,7 @@ try {
   await page.getByText('再次核对后的摘要', { exact: true }).waitFor()
   await button('修订历史').click()
   await page.locator('.revision-list').getByText('人工修正摘要').waitFor()
+  await page.getByText('已被更正版替代').waitFor()
   assert.equal(revisions.length, 2)
   assert.equal(submissions[2].command.suggestionId, undefined)
   await button('私人草稿').click()

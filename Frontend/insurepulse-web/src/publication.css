@@ -32,6 +32,15 @@
 .published-feed article { background: white; border: 1px solid var(--border); border-radius: 16px; margin-bottom: 14px }
 .published-meta strong { font-size: 15px; color: #303955 }
 .published-meta time { margin-left: auto }
+.index-progress {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 12px; line-height: 20px;
+  border-radius: 6px; padding: 2px 8px; background: #eef1fb; color: #465578; font-weight: 600;
+}
+.index-progress[data-state=READY] { color: #09624d; background: #e1f6ed }
+.index-progress[data-state=INDEXING] { color: #4635a3; background: #efeafd }
+.index-progress:is([data-state=RETRYING], [data-state=FAILED]) { color: #89420c; background: #fff0d9 }
+.index-warning { font-size: 14px; line-height: 1.6; color: #89420c }
+.revision-list .index-progress { margin-left: 8px }
 .feedback-details p { margin: 8px 0; line-height: 1.65; font-size: 14px; color: #525c75; white-space: pre-wrap }
 .feedback-details p:first-child { color: #232c44; font-size: 16px }
 .published-feed summary { font-size: 14px; cursor: pointer; color: var(--accent); gap: 4px }

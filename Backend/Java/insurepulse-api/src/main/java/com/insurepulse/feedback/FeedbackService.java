@@ -53,21 +53,42 @@ public class FeedbackService {
         }
     }
 
+    public enum IndexState { PENDING, INDEXING, RETRYING, READY, FAILED, SUPERSEDED }
+
+    @Schema(requiredProperties = {"id", "revision"})
+    public record FeedbackRef(UUID id, int revision) {}
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    @Schema(requiredProperties = {"id", "revision", "owner", "rawMessage", "summary", "confirmedAt", "canRevise"})
+    @Schema(requiredProperties = {"id", "revision", "owner", "rawMessage", "summary", "confirmedAt", "canRevise", "indexState"})
     public record PublishedFeedback(UUID id, int revision, String owner, String customerRef,
             DraftService.Product productCode, String rawMessage, String summary, Stage customerStage,
             Intent intentLevel, Objection objectionCode, String suggestedNextAction, OffsetDateTime nextActionDueAt,
-            OffsetDateTime confirmedAt, boolean canRevise) {}
+            OffsetDateTime confirmedAt, boolean canRevise, IndexState indexState, OffsetDateTime indexedAt) {}
 
-    private static final String SELECT = """
+    private static final String PROJECTION = """
             SELECT f.id, r.revision_no, a.display_name, f.customer_ref, f.product_code, f.raw_message,
                    r.summary, r.customer_stage, r.intent_level, r.objection_code, r.next_action, r.due_at,
                    r.confirmed_at, EXISTS (SELECT FROM feedback_writer w WHERE w.tenant_id=f.tenant_id
-                                            AND w.membership_id=f.membership_id) AS can_revise
+                                            AND w.membership_id=f.membership_id) AS can_revise,
+                   %s
             FROM feedback f JOIN feedback_revision r ON r.tenant_id=f.tenant_id AND r.feedback_id=f.id
             JOIN team_membership m ON m.tenant_id=f.tenant_id AND m.id=f.membership_id
             JOIN account a ON a.tenant_id=m.tenant_id AND a.id=m.account_id
+            """;
+    // Idempotent writes return the original receipt. Only read endpoints project live progress.
+    private static final String RECEIPT = PROJECTION.formatted("'PENDING' AS index_state, NULL::timestamptz AS indexed_at");
+    private static final String SELECT = PROJECTION.formatted("""
+                   CASE WHEN EXISTS (SELECT FROM feedback_revision n WHERE n.tenant_id=r.tenant_id
+                             AND n.feedback_id=r.feedback_id AND n.revision_no>r.revision_no) THEN 'SUPERSEDED'
+                        WHEN o.state='READY' THEN 'READY'
+                        WHEN o.state='PENDING' AND o.attempts>0 THEN 'RETRYING'
+                        WHEN o.state='PENDING' THEN 'PENDING'
+                        WHEN o.state='INDEXING' OR o.state IS NULL THEN 'INDEXING'
+                        ELSE 'FAILED' END AS index_state,
+                   o.indexed_at
+            """) + """
+            LEFT JOIN feedback_outbox o ON o.tenant_id=r.tenant_id AND o.feedback_id=r.feedback_id
+                AND o.revision_no=r.revision_no
             """;
 
     private final DSLContext sql;
@@ -85,6 +106,25 @@ public class FeedbackService {
                     WHERE x.tenant_id=f.tenant_id AND x.feedback_id=f.id)
                 ORDER BY r.confirmed_at DESC, f.id LIMIT 50
                 """).into(PublishedFeedback.class);
+    }
+
+    public List<FeedbackRef> indexed(String issuer, String subject, UUID after) {
+        accounts.activate(issuer, subject);
+        return sql.fetch("""
+                SELECT feedback_id, revision_no FROM feedback_index_ready
+                WHERE (?::uuid IS NULL OR feedback_id > ?::uuid)
+                ORDER BY feedback_id LIMIT 50
+                """, after, after).into(FeedbackRef.class);
+    }
+
+    // An index hit is only a locator. Recheck ACL and the current version in the same read as the text.
+    public PublishedFeedback evidence(String issuer, String subject, UUID id, int revision) {
+        accounts.activate(issuer, subject);
+        return sql.fetchOptional(SELECT + """
+                JOIN feedback_index_ready i ON i.tenant_id=r.tenant_id AND i.feedback_id=r.feedback_id
+                    AND i.revision_no=r.revision_no
+                WHERE f.id=? AND r.revision_no=?
+                """, id, revision).map(row -> row.into(PublishedFeedback.class)).orElseThrow(FeedbackService::hidden);
     }
 
     public List<PublishedFeedback> history(String issuer, String subject, UUID id) {
@@ -184,7 +224,7 @@ public class FeedbackService {
     }
 
     private PublishedFeedback read(UUID id, int revision) {
-        return sql.fetchOptional(SELECT + " WHERE f.id=? AND r.revision_no=?", id, revision)
+        return sql.fetchOptional(RECEIPT + " WHERE f.id=? AND r.revision_no=?", id, revision)
                 .map(r -> r.into(PublishedFeedback.class)).orElseThrow(FeedbackService::hidden);
     }
 
