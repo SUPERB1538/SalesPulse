@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
+import com.insurepulse.qa.QaService;
 import com.insurepulse.feedback.DraftService;
 import com.insurepulse.feedback.DraftService.DraftInput;
 import com.insurepulse.feedback.FeedbackIndexQueue;
@@ -36,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -45,6 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class RecordAccessIntegrationTest {
     @Autowired DSLContext sql;
     @Autowired RecordAccessService service;
+    @Autowired QaService qa;
     @Autowired DraftService drafts;
     @Autowired FeedbackService published;
     @MockitoBean JwtDecoder decoder;
@@ -95,6 +98,129 @@ class RecordAccessIntegrationTest {
                 INSERT INTO access_record (tenant_id, id, owner_membership_id, title, detail)
                 VALUES (?, ?, ?, 'Example', 'Private')
                 """, tenant, id, id);
+    }
+
+    private UUID qaLibrary() {
+        AccountService.bind(sql, tenant, a);
+        sql.execute("INSERT INTO role_action VALUES (?, 'sales','knowledge.read'), (?, 'sales','knowledge.upload')",
+                tenant, tenant);
+        UUID base = UUID.randomUUID();
+        sql.execute("INSERT INTO knowledge_base (tenant_id,id,department_id,name) VALUES (?,?,?,'Library')",
+                tenant, base, team);
+        sql.execute("INSERT INTO knowledge_member (tenant_id,base_id,membership_id) VALUES (?,?,?), (?,?,?)",
+                tenant, base, a, tenant, base, lead);
+        return base;
+    }
+
+    @Test
+    void qaSessionsAndSnapshotsStayPrivateEvenForDirectManagers() {
+        var base = qaLibrary();
+        var thread = qa.create(issuer, "a", UUID.randomUUID(), new QaService.NewThread("Private"));
+        assertThat(thread.baseIds()).isEmpty();
+        assertThat(thread.scope().scopeCode()).isEqualTo("A0");
+        assertThat(qa.scope(issuer, "lead").scopeCode()).isEqualTo("A1");
+        assertThat(qa.scope(issuer, "lead").libraries()).extracting(QaService.QaLibrary::id).containsExactly(base);
+        assertThat(qa.scope(issuer, "admin").scopeCode()).isNull();
+        for (String actor : List.of("b", "lead", "admin")) {
+            assertThat(qa.list(issuer, actor, null)).isEmpty();
+            assertThat(sql.fetch("SELECT * FROM qa_snapshot")).isEmpty();
+            assertThatThrownBy(() -> qa.get(issuer, actor, thread.id()))
+                    .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(404));
+        }
+        AccountService.bind(sql, UUID.randomUUID(), a);
+        assertThat(sql.fetch("SELECT * FROM qa_thread")).isEmpty();
+        AccountService.bind(sql, tenant, a);
+        assertThat(sql.execute("UPDATE qa_snapshot SET base_id = ?", base)).isZero();
+        assertThat(sql.execute("DELETE FROM qa_thread")).isZero();
+        sql.execute("UPDATE account SET enabled=false WHERE tenant_id=? AND id=?", tenant, a);
+        assertThat(sql.fetch("SELECT * FROM qa_thread")).isEmpty();
+    }
+
+    @Test
+    void qaReauthorizesAfterRevocationAndNeverInheritsAnExpiredSelection() {
+        UUID base = qaLibrary();
+        var thread = qa.create(issuer, "a", UUID.randomUUID(), new QaService.NewThread("One"));
+        qa.bind(issuer, "a", thread.id(), UUID.randomUUID(), new QaService.Bindings(1, List.of(base)));
+        var next = qa.create(issuer, "a", UUID.randomUUID(), new QaService.NewThread("Two"));
+        assertThat(next.baseIds()).containsExactly(base);
+        qa.bind(issuer, "a", next.id(), UUID.randomUUID(), new QaService.Bindings(1, List.of()));
+        assertThat(qa.get(issuer, "a", next.id()).baseIds()).isEmpty();
+        assertThat(qa.get(issuer, "a", thread.id()).baseIds()).containsExactly(base);
+        assertThat(qa.list(issuer, "a", next.id())).extracting(QaService.QaSummary::id).containsExactly(thread.id());
+        sql.execute("DELETE FROM scope_grant WHERE tenant_id=? AND membership_id=?", tenant, a);
+        assertThat(qa.get(issuer, "a", thread.id()).scope().scopeCode()).isNull();
+        assertThat(qa.get(issuer, "a", thread.id()).scopeChanged()).isTrue();
+        sql.execute("DELETE FROM knowledge_member WHERE tenant_id=? AND membership_id=?", tenant, a);
+        var revoked = qa.get(issuer, "a", thread.id());
+        assertThat(revoked.baseIds()).isEmpty();
+        assertThat(revoked.scope().libraries()).isEmpty();
+        assertThat(revoked.scopeChanged()).isTrue();
+        assertThat(qa.create(issuer, "a", UUID.randomUUID(), new QaService.NewThread("Three")).baseIds()).isEmpty();
+        assertThatThrownBy(() -> qa.bind(issuer, "a", thread.id(), UUID.randomUUID(),
+                new QaService.Bindings(2, List.of(base)))).isInstanceOfSatisfying(ResponseStatusException.class,
+                e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
+    }
+
+    @Test
+    void qaExpiredMembershipHidesTheLibraryOnReplayAndOnNewThreads() {
+        UUID base = qaLibrary();
+        UUID key = UUID.randomUUID();
+        var input = new QaService.NewThread("Private");
+        var thread = qa.create(issuer, "a", key, input);
+        qa.bind(issuer, "a", thread.id(), UUID.randomUUID(), new QaService.Bindings(1, List.of(base)));
+        sql.execute("""
+                UPDATE knowledge_member SET valid_from=statement_timestamp()-interval '2 hours',
+                    valid_until=statement_timestamp()-interval '1 hour' WHERE tenant_id=? AND membership_id=?
+                """, tenant, a);
+        var replay = qa.create(issuer, "a", key, input);
+        assertThat(replay.id()).isEqualTo(thread.id());
+        assertThat(replay.scopeChanged()).isTrue();
+        assertThat(replay.baseIds()).isEmpty();
+        var fresh = qa.create(issuer, "a", UUID.randomUUID(), input);
+        assertThat(fresh.scopeChanged()).isFalse();
+        assertThat(fresh.baseIds()).isEmpty();
+        assertThatThrownBy(() -> sql.execute("""
+                INSERT INTO qa_snapshot (tenant_id,membership_id,thread_id,version_no,request_id,base_id,scope_code)
+                VALUES (?,?,?,3,gen_random_uuid(),?,'A0')
+                """, tenant, a, thread.id(), base)).isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void qaHttpRejectsOverpostingStaleEditsAndForeignBindings(
+            @Autowired WebApplicationContext context, @Autowired FilterChainProxy filters,
+            @Autowired ObjectMapper mapper) throws Exception {
+        UUID base = qaLibrary();
+        var mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(filters).build();
+        for (String user : List.of("a", "lead", "b")) when(decoder.decode(user)).thenReturn(token(user));
+        String path = "/api/v1/qa/threads";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/me/scope").header("Authorization", "Bearer a")).andExpect(status().isOk());
+        String key = UUID.randomUUID().toString();
+        for (String body : List.of("{\"title\":\" \"}", "{\"title\":\"Hi\",\"scopeCode\":\"A1\"}")) {
+            mvc.perform(post(path).header("Authorization", "Bearer a").header("Idempotency-Key", key)
+                    .contentType("application/json").content(body)).andExpect(status().isBadRequest());
+        }
+        var create = post(path).header("Authorization", "Bearer a").header("Idempotency-Key", key)
+                .contentType("application/json").content("{\"title\":\"Hi\"}");
+        var response = mvc.perform(create).andExpect(status().isOk()).andReturn().getResponse();
+        UUID id = mapper.readValue(response.getContentAsByteArray(), QaService.QaThread.class).id();
+        mvc.perform(create).andExpect(status().isOk());
+        assertThat(qa.list(issuer, "a", null)).hasSize(1);
+        String bind = path + "/" + id + "/bindings";
+        String body = "{\"baseVersion\":1,\"baseIds\":[\"" + base + "\"]}";
+        mvc.perform(put(bind).header("Authorization", "Bearer lead").header("Idempotency-Key", key)
+                .contentType("application/json").content(body)).andExpect(status().isNotFound());
+        mvc.perform(put(bind).header("Authorization", "Bearer a").header("Idempotency-Key", UUID.randomUUID())
+                .contentType("application/json").content(body.replace(base.toString(), UUID.randomUUID().toString())))
+                .andExpect(status().isForbidden());
+        var edit = put(bind).header("Authorization", "Bearer a").header("Idempotency-Key", UUID.randomUUID())
+                .contentType("application/json").content(body);
+        mvc.perform(edit).andExpect(status().isOk());
+        mvc.perform(edit).andExpect(status().isOk());
+        mvc.perform(put(bind).header("Authorization", "Bearer a").header("Idempotency-Key", UUID.randomUUID())
+                .contentType("application/json").content(body)).andExpect(status().isConflict());
+        assertThat(qa.get(issuer, "a", id).version()).isEqualTo(2);
+        assertThat(sql.fetch("SELECT * FROM qa_snapshot")).hasSize(2);
     }
 
     private List<UUID> visible(UUID actor) {

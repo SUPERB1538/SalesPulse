@@ -63,6 +63,15 @@ button:disabled { cursor: wait; opacity: .7 }
 .empty h3, .notice h2 { color: #202841; margin: 15px 0 6px }
 .notice { margin-top: 50px }
 .notice .enter { max-width: 230px; margin-inline: auto }
+@media (min-width: 681px) and (max-width: 1050px) {
+  .workspace-nav { gap: 14px }
+  .workspace-nav .brand span { display: none }
+  .workspace-nav nav[aria-label] { gap: 15px; margin-left: 0 }
+}
+@media (min-width: 681px) and (max-width: 795px) {
+  .workspace-nav nav svg { display: none }
+  .workspace-nav nav a { font-size: 14px }
+}
 @media (max-width: 960px) {
   .workspace-nav .brand span { display: none }
   .workspace-nav nav { gap: 16px; margin-left: 0 }
@@ -71,7 +80,7 @@ button:disabled { cursor: wait; opacity: .7 }
   .workspace-nav nav[aria-label] { gap: 0; justify-content: space-between }
   .workspace-nav nav a { gap: 4px }
 }
-@media (max-width: 370px) {
+@media (max-width: 410px) {
   .workspace-nav nav svg { display: none }
 }
 @media (max-width: 930px) {

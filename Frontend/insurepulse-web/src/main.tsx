@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { BrowserRouter, NavLink, Link, useLocation } from 'react-router'
+import { BrowserRouter, Navigate, NavLink, Link, useLocation } from 'react-router'
 import Button from 'antd/es/button'
 import ConfigProvider from 'antd/es/config-provider'
 import Switch from 'antd/es/switch'
@@ -124,7 +124,7 @@ function Dashboard() {
         <NavLink to="/history"><History/>检查记录</NavLink>
       </nav>
       <div className="tools">
-        <Link to="/"><Laptop/>工作台</Link>
+        <Link to="/workspace"><Laptop/>工作台</Link>
         <a href={apiDocs} target="_blank" rel="noreferrer"><BookOpen/>API 文档<ArrowUpRight size={14}/></a>
       </div>
     </div></header>
@@ -175,6 +175,7 @@ function Dashboard() {
 function App({ state }: { state: 'guest' | 'active' | 'error' }) {
   const { pathname } = useLocation()
   if (pathname === '/monitor' || pathname === '/history') return <Dashboard/>
+  if (state === 'active' && pathname === '/') return <Navigate to="/ask" replace/>
   return state === 'active' ? <Workspace/> : <Login failed={state === 'error'}/>
 }
 

@@ -2,7 +2,9 @@
 
 **保脉 InsurePulse** 是面向保险销售团队的实时反馈助手。第一版面向单个部门，销售人员可记录客户反馈、确认 AI 提取的要点，并在权限范围内查询带出处的答案。
 
-**当前进度**　[W4 Day 5 发布状态与端到端验收](Docs/development/week-04.md#day-5-发布状态与端到端验收) 已完成。销售与主管可查看获准反馈的索引进度，检索命中须重新核对权限和版本。四个本机 Keycloak 账号已通过发布、修订、双路召回和权限隔离验收。
+**当前进度**　[W5 Day 1 独立问答](Docs/development/week-05.md) 已完成。登录默认进入「问保脉」，可新建和切换私人对话、绑定授权知识库及核对当前范围。问题发送、检索和生成将在本周后续接入。
+
+[W4 Day 5 发布状态与端到端验收](Docs/development/week-04.md#day-5-发布状态与端到端验收) 已完成。销售与主管可查看获准反馈的索引进度，检索命中须重新核对权限和版本。四个本机 Keycloak 账号已通过发布、修订、双路召回和权限隔离验收。
 
 [W4 Day 4 销售反馈双索引](Docs/development/week-04.md#day-4-销售反馈双索引) 已接入本地 BGE-M3、Milvus 和 OpenSearch。Worker 对已确认版本进行双侧写入与回读，失败时重试。更正后旧版立即退出可检索范围。
 
@@ -54,7 +56,7 @@ pnpm --dir Frontend/insurepulse-web install --frozen-lockfile
 pnpm --dir Frontend/insurepulse-web dev
 ```
 
-打开[工作台](http://127.0.0.1:5173/)使用企业账号登录。选择[部门知识库](http://127.0.0.1:5173/knowledge)管理资料，详见 [W3 整周验收](Docs/development/week-03.md#day-5-知识库页面与原件下载)。进入[服务监控](http://127.0.0.1:5173/monitor)查看三端状态和本次会话记录。运行 `pnpm --dir Frontend/insurepulse-web verify` 验证契约、单元测试、类型及构建。详见[三端联调与 CI](Docs/development/environment.md#react-前端与三端联调)。
+打开[问保脉](http://127.0.0.1:5173/ask)使用企业账号登录。原[工作台](http://127.0.0.1:5173/workspace)仍可查看团队和跟进记录。选择[部门知识库](http://127.0.0.1:5173/knowledge)管理资料，详见 [W3 整周验收](Docs/development/week-03.md#day-5-知识库页面与原件下载)。进入[服务监控](http://127.0.0.1:5173/monitor)查看三端状态和本次会话记录。运行 `pnpm --dir Frontend/insurepulse-web verify` 验证契约、单元测试、类型及构建。详见[三端联调与 CI](Docs/development/environment.md#react-前端与三端联调)。
 
 ## MVP 范围
 

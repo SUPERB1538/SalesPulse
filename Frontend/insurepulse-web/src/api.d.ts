@@ -394,6 +394,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前反馈范围及获准绑定的部门知识库 */
+        get: operations["qaScope"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/qa/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本人最近 20 个会话，下一页传入上页末尾 ID */
+        get: operations["listQaThreads"];
+        put?: never;
+        /** 创建私人会话，继承仍有效的上次绑定 */
+        post: operations["createQaThread"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/qa/threads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 重新核验会话绑定与当前授权 */
+        get: operations["getQaThread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/qa/threads/{id}/bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 更换会话绑定，传空列表清空范围 */
+        put: operations["bindQaThread"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/health": {
         parameters: {
             query?: never;
@@ -436,6 +505,11 @@ export interface components {
             teamId: string;
             /** Format: uuid */
             tenantId: string;
+        };
+        Bindings: {
+            baseIds: string[];
+            /** Format: int32 */
+            baseVersion: number;
         };
         Command: {
             /** @enum {string} */
@@ -546,6 +620,9 @@ export interface components {
             href?: string;
             templated?: boolean;
         };
+        NewThread: {
+            title: string;
+        };
         Passage: {
             body?: string;
             chunkId?: string;
@@ -604,6 +681,36 @@ export interface components {
             revision: number;
             suggestedNextAction?: string;
             summary: string;
+        };
+        QaLibrary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            publishedCount: number;
+        };
+        QaScope: {
+            /** Format: date-time */
+            checkedAt: string;
+            libraries: components["schemas"]["QaLibrary"][];
+            scopeCode?: string;
+        };
+        QaSummary: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            title: string;
+        };
+        QaThread: {
+            baseIds: string[];
+            /** Format: uuid */
+            id: string;
+            scope: components["schemas"]["QaScope"];
+            scopeChanged: boolean;
+            title: string;
+            /** Format: int32 */
+            version: number;
         };
         Summary: {
             /** Format: uuid */
@@ -1520,6 +1627,124 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["Publication"][];
+                };
+            };
+        };
+    };
+    qaScope: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["QaScope"];
+                };
+            };
+        };
+    };
+    listQaThreads: {
+        parameters: {
+            query?: {
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["QaSummary"][];
+                };
+            };
+        };
+    };
+    createQaThread: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewThread"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["QaThread"];
+                };
+            };
+        };
+    };
+    getQaThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["QaThread"];
+                };
+            };
+        };
+    };
+    bindQaThread: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Bindings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["QaThread"];
                 };
             };
         };

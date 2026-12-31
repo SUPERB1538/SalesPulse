@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { NotebookPen, BookOpen, LayoutDashboard, Activity, ArrowRight, Building2, ChevronRight, CircleAlert, FileText, FolderLock,
+import { MessageCircle, NotebookPen, BookOpen, LayoutDashboard, Activity, ArrowRight, Building2, ChevronRight, CircleAlert, FileText, FolderLock,
   Layers3, LogOut, RefreshCw, ShieldCheck, UsersRound, X } from 'lucide-react'
 import { ApiError, loadDetail, loadWorkspace, signIn, signOut } from './session'
 import './workspace.css'
 import { Knowledge } from './KnowledgePage'
 
+const AskPage = lazy(() => import('./AskPage'))
 const Feedback = lazy(() => import('./FeedbackPage'))
 
 const roles: Record<string, string> = {
@@ -98,7 +99,8 @@ export function Workspace() {
   const [leaving, setLeaving] = useState(false)
   const [selected, select] = useState<string>()
   const { data, error, isFetching, refetch } = useQuery({
-    queryKey: ['workspace'], queryFn: loadWorkspace, retry: false, gcTime: 0, refetchInterval: 30000,
+    queryKey: ['workspace', pathname === '/workspace'],
+    queryFn: ({ signal }) => loadWorkspace(signal, pathname === '/workspace'), retry: false, gcTime: 0, refetchInterval: 30000,
   })
   const current = !error && !leaving ? data : undefined
   const profile = current?.account
@@ -115,7 +117,8 @@ export function Workspace() {
     <header><div className="shell workspace-nav">
       <Brand/>
       <nav aria-label="工作区">
-        <NavLink to="/" end><LayoutDashboard/>工作台</NavLink>
+        <NavLink to="/ask"><MessageCircle/>问保脉</NavLink>
+        <NavLink to="/workspace"><LayoutDashboard/>工作台</NavLink>
         <NavLink to="/feedback"><NotebookPen/>销售反馈</NavLink>
         <NavLink to="/knowledge"><BookOpen/>部门知识库</NavLink>
       </nav>
@@ -131,6 +134,9 @@ export function Workspace() {
           <button className="enter" onClick={status === 401 ? () => signIn() : () => refetch()}>
             {status === 401 ? '重新登录' : '重新加载'}</button>
         </section> : !profile || !current ? <p role="status">正在读取账户…</p> :
+        pathname === '/ask' ? <Suspense fallback={<p>正在加载问保脉…</p>}>
+          <AskPage key={profile.accountId} profile={profile} role={profile.roles.map(r => roles[r] || r).join(' · ') || '未分配角色'}/>
+        </Suspense> :
         pathname === '/feedback' ? <Suspense fallback={<p>正在加载反馈页面…</p>}>
           <Feedback key={profile.accountId} account={profile.accountId}/>
         </Suspense> :

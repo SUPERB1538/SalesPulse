@@ -2,64 +2,21 @@
 // forwarding only its API calls to the isolated random-port Spring test server.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { createServer } from 'node:http'
-import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { chromium } from 'playwright-core'
-import { credentials, issuer, web } from '../../../Deploy/config/local-oidc.mjs'
+import { api, signIn, close, errors } from './acceptance.mjs'
 
-const { API_PORT, TEST_TENANT, POSTGRES_DB } = process.env
-assert.match(POSTGRES_DB, /^insurepulse_w4_[0-9a-f]{32}$/)
-assert.match(TEST_TENANT, /^[0-9a-f-]{36}$/)
-assert.match(API_PORT, /^[0-9]+$/)
-const api = 'http://127.0.0.1:' + API_PORT
 const root = '/api/v1/feedback'
-const passwords = JSON.parse(readFileSync(credentials, 'utf8'))
-// Chrome follows the IdP's 302 outside Playwright's initial route. Listen
-// only for the registered loopback callback, never for general site traffic.
-const callback = createServer((req, res) => {
-  if (req.method !== 'GET' || req.url !== '/auth/callback') return res.writeHead(404).end()
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
-  res.end(readFileSync('dist/index.html'))
-})
-callback.listen(Number(new URL(web).port), '127.0.0.1')
-await once(callback, 'listening')
-callback.unref()
-const browser = await chromium.launch({ channel: 'chrome', headless: true })
-const errors = []
+const { TEST_TENANT } = process.env
 
 async function login(user) {
-  const page = await browser.newPage()
-  page.setDefaultTimeout(20000)
-  page.on('pageerror', error => { errors.push(error.name); console.error(user, error.name) })
-  let authorization
-  await page.route(web + '/**', async route => {
-    const { pathname: path, search } = new URL(route.request().url())
-    if (path.startsWith('/api/v1/')) {
-      authorization = await route.request().headerValue('authorization')
-      const response = await route.fetch({ url: api + path + search, maxRedirects: 0 })
-      return route.fulfill({ response })
-    }
-    if (path === '/pulse.svg') return route.fulfill({ path: 'dist/pulse.svg' })
-    if (/^\/assets\/[a-zA-Z0-9_.-]+$/.test(path)) return route.fulfill({ path: 'dist' + path })
-    return route.fulfill({ path: 'dist/index.html' })
-  })
-  const button = name => page.getByRole('button', { name, exact: true })
-  await page.goto(web + '/feedback')
-  await button('使用企业账号登录').click()
-  await page.locator('#username').waitFor()
-  assert.ok(page.url().startsWith(issuer + '/'))
-  await page.locator('#username').fill(user)
-  await page.locator('#password').fill(passwords[user])
-  await page.locator('#kc-login').click()
+  const { page, button, headers: auth } = await signIn(user, '/feedback')
   await button('已发布').waitFor({timeout: 10000}).catch(error => {
     console.error(user, new URL(page.url()).pathname, 'workspace unavailable')
     throw error
   })
   const request = async (path, data, expected = 200) => {
-    const headers = { authorization }
+    const headers = auth()
     if (data) Object.assign(headers, { 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' })
     const response = await fetch(api + root + path, {
       method: data ? 'POST' : 'GET', headers, redirect: 'error', body: data ? JSON.stringify(data) : undefined,
@@ -203,8 +160,7 @@ try {
   console.error(error.message.split('\n').slice(0, 6).join('\n').replace(/\?\S+/g, '?[redacted]'))
   process.exitCode = 1
 } finally {
-  callback.close()
   worker.stdin.end()
-  await browser.close()
+  await close()
   assert.equal(await exited, 0)
 }

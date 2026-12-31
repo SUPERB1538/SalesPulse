@@ -1,0 +1,67 @@
+.qa-layout {
+  display: grid; grid-template-columns: 244px minmax(0, 1fr) 220px; gap: 16px;
+  min-height: clamp(470px, 65vh, 760px); font-size: 14px;
+}
+.qa-layout > * {
+  min-width: 0; background: white; border: 1px solid var(--border);
+  border-radius: 16px; padding: 21px 18px;
+}
+.qa-layout h2, .qa form h2 { font-size: 16px; overflow-wrap: anywhere }
+.qa-layout h2, .qa-scope, .qa-scope span, .qa-top, .qa-foot, .qa button {
+  display: flex; align-items: center; gap: 8px;
+}
+.qa-layout h2 svg { width: 18px; color: var(--accent) }
+.qa button { border: 0; background: none; border-radius: 9px }
+.qa button:disabled { cursor: default; opacity: .6 }
+.qa button.qa-primary, .qa button.qa-start { padding: 11px 18px; font-size: 14px; font-weight: 600 }
+.qa button.qa-primary { background: var(--accent); color: white }
+.qa button.qa-primary:hover:not(:disabled) { background: #4938be }
+.qa button.qa-start, .qa-history button[aria-current="true"] { color: #513dc8; background: #f0eeff }
+.qa p, .qa small, .qa-foot { font-size: 13px; color: #656e86; line-height: 1.65 }
+.qa-layout p, .qa form p { margin-top: 10px }
+.qa-rail section + section { margin-top: 22px; border-top: 1px solid var(--border); padding-top: 18px }
+.qa-library { display: flex; align-items: start; gap: 9px; margin-top: 16px; cursor: pointer; overflow-wrap: anywhere }
+.qa-library input { margin: 2px 0; width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--accent) }
+.qa small { display: block; margin-top: 3px; font-size: 12px }
+.qa-history { max-height: 42vh; overflow: auto; margin: 12px -6px 0; padding: 4px }
+.qa-history button { align-items: start; text-align: left; width: 100%; padding: 10px; margin-bottom: 3px }
+.qa-history button svg { flex-shrink: 0; margin-top: 2px }
+.qa-history span { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.qa-history button:hover { background: #f6f7fc }
+.qa-dialogue { display: flex; flex-direction: column; padding: 16px 24px 20px }
+.qa-top, .qa-foot { justify-content: space-between }
+.qa-scope, .qa-foot { flex-wrap: wrap }
+.qa-scope { margin-top: 12px; font-size: 12px }
+.qa-scope span { padding: 5px 9px; border-radius: 8px; background: #f5f5fc; color: #565b85 }
+.qa-scope span:first-child { color: #16756a; background: #eaf8f6 }
+.qa-intro { flex: 1; display: grid; justify-items: center; align-content: center; text-align: center; padding: 46px 0 }
+.qa-intro h2 { font-size: 20px; margin-top: 17px }
+.qa-intro p { font-size: 14px; max-width: 320px }
+.qa-intro button { margin-top: 20px }
+.qa-foot { border-top: 1px solid var(--border); padding-top: 16px; font-size: 12px }
+.qa-foot time { margin-left: auto }
+.qa-evidence p:first-of-type { color: #343e60; font-weight: 600; margin: 22px 0 4px }
+.qa form { padding: 26px }
+.qa form label { display: block; font-size: 14px; margin-top: 22px }
+.qa form input {
+  width: 100%; border-radius: 8px; padding: 12px; border: 1px solid #d1d5e5;
+  font: inherit; color: inherit; margin-top: 8px; outline-color: var(--accent);
+}
+.qa form .qa-primary { margin: 20px 0 0 auto }
+.qa p.qa-warning { padding: 10px; color: #814808; background: #fff6e7; border-radius: 8px }
+.qa-warning button { text-decoration: underline }
+.qa .notice button { margin: auto }
+@media (max-width: 1000px) {
+  .qa-layout { grid-template-columns: 225px minmax(0, 1fr) }
+  .qa-rail { grid-row: span 2 }
+  .qa-evidence p { display: inline-block; margin-right: 8px }
+  .qa-evidence p:first-of-type { margin: 10px 12px 0 0 }
+}
+@media (max-width: 680px) {
+  .qa-layout { grid-template-columns: minmax(0, 1fr); gap: 12px }
+  .qa-layout > * { padding: 16px }
+  .qa-rail { grid-row: auto }
+  .qa-history { max-height: 150px }
+  .qa-intro { padding: 32px 0 }
+  .qa-foot { justify-content: flex-start }
+}

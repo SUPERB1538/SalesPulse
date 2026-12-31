@@ -14,18 +14,27 @@ import org.springframework.test.context.ActiveProfiles;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Opt in with dev.ps1 feedback-e2e. Never poll a developer's queue. */
+/** Opt in with dev.ps1 feedback-e2e or qa-e2e. Never poll a developer's queue. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("local-seed")
 @EnabledIfEnvironmentVariable(named = "POSTGRES_DB", matches = "insurepulse_w4_[0-9a-f]{32}")
 class FeedbackAcceptanceIT {
     @Test
     void realUsersAndBothSearchEngines(@LocalServerPort int port, @Autowired DSLContext sql) throws Exception {
+        runBrowser(port, sql, "publication-smoke");
+    }
+
+    @Test
+    void qaWorkspace(@LocalServerPort int port, @Autowired DSLContext sql) throws Exception {
+        runBrowser(port, sql, "qa-smoke");
+    }
+
+    private void runBrowser(int port, DSLContext sql, String script) throws Exception {
         assertThat(sql.fetchValue("SELECT current_database()")).isEqualTo(System.getenv("POSTGRES_DB"));
         String tenant = sql.fetchSingle("SELECT tenant_id FROM organization WHERE code='insurepulse-local'")
                 .get(0).toString();
-        var log = new File("target/feedback-acceptance.log");
-        var runner = new ProcessBuilder("node", "scripts/publication-smoke.mjs")
+        var log = new File("target/" + script + ".log");
+        var runner = new ProcessBuilder("node", "scripts/" + script + ".mjs")
                 .directory(new File("../../../Frontend/insurepulse-web"))
                 .redirectErrorStream(true).redirectOutput(log);
         runner.environment().put("API_PORT", Integer.toString(port));

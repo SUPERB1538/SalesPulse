@@ -15,6 +15,147 @@
     }
   ],
   "paths": {
+    "/api/v1/qa/threads/{id}/bindings": {
+      "put": {
+        "tags": [
+          "qa-controller"
+        ],
+        "summary": "更换会话绑定，传空列表清空范围",
+        "operationId": "bindQaThread",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Bindings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/QaThread"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/qa/threads": {
+      "get": {
+        "tags": [
+          "qa-controller"
+        ],
+        "summary": "本人最近 20 个会话，下一页传入上页末尾 ID",
+        "operationId": "listQaThreads",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/QaSummary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "qa-controller"
+        ],
+        "summary": "创建私人会话，继承仍有效的上次绑定",
+        "operationId": "createQaThread",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewThread"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/QaThread"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/knowledge-bases/{baseId}/documents": {
       "get": {
         "tags": [
@@ -661,6 +802,69 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/qa/threads/{id}": {
+      "get": {
+        "tags": [
+          "qa-controller"
+        ],
+        "summary": "重新核验会话绑定与当前授权",
+        "operationId": "getQaThread",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/QaThread"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/scope": {
+      "get": {
+        "tags": [
+          "qa-controller"
+        ],
+        "summary": "当前反馈范围及获准绑定的部门知识库",
+        "operationId": "qaScope",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/QaScope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/api/v1/knowledge-bases": {
@@ -1361,6 +1565,118 @@
   },
   "components": {
     "schemas": {
+      "Bindings": {
+        "type": "object",
+        "properties": {
+          "baseVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "baseIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "baseIds",
+          "baseVersion"
+        ]
+      },
+      "QaLibrary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "publishedCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "publishedCount"
+        ]
+      },
+      "QaScope": {
+        "type": "object",
+        "properties": {
+          "scopeCode": {
+            "type": "string"
+          },
+          "libraries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QaLibrary"
+            }
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "checkedAt",
+          "libraries"
+        ]
+      },
+      "QaThread": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "baseIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "scopeChanged": {
+            "type": "boolean"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/QaScope"
+          }
+        },
+        "required": [
+          "baseIds",
+          "id",
+          "scope",
+          "scopeChanged",
+          "title",
+          "version"
+        ]
+      },
+      "NewThread": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
       "Version": {
         "type": "object",
         "properties": {
@@ -1827,6 +2143,27 @@
         "required": [
           "ai",
           "api"
+        ]
+      },
+      "QaSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "createdAt",
+          "id",
+          "title"
         ]
       },
       "Library": {

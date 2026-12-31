@@ -10,7 +10,7 @@ const callback = location.origin + '/auth/callback'
 const marker = 'insurepulse.signed-in'
 const destination = 'insurepulse.return-to'
 function workspacePath(path: string | null) {
-  return path === '/knowledge' || path === '/feedback' ? path : '/'
+  return path === '/ask' || path === '/workspace' || path === '/knowledge' || path === '/feedback' ? path : '/'
 }
 const channel = new BroadcastChannel('insurepulse.session')
 
@@ -83,10 +83,10 @@ export async function read<T>(path: string, signal: AbortSignal): Promise<T> {
 }
 
 type Schemas = components['schemas']
-export async function loadWorkspace({ signal }: { signal: AbortSignal }) {
+export async function loadWorkspace(signal: AbortSignal, includeRecords: boolean) {
   const [account, records] = await Promise.all([
     read<Schemas['AccountProfile']>('/api/v1/auth/me', signal),
-    read<Schemas['Summary'][]>('/api/v1/access/records', signal),
+    includeRecords ? read<Schemas['Summary'][]>('/api/v1/access/records', signal) : [],
   ])
   return { account, records }
 }

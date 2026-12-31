@@ -1,7 +1,7 @@
 # Run from PowerShell without changing the caller's Java or database environment.
 [CmdletBinding()]
 param(
-    [ValidateSet('run', 'verify', 'package', 'feedback-e2e')]
+    [ValidateSet('run', 'verify', 'package', 'feedback-e2e', 'qa-e2e')]
     [string]$Action = 'run',
     [string]$JdkHome = $env:JAVA17_HOME,
     [switch]$SeedAccounts
@@ -56,7 +56,7 @@ try {
     }
 
     switch ($Action) {
-        'feedback-e2e' {
+        { $_ -in 'feedback-e2e', 'qa-e2e' } {
             if ($env:POSTGRES_DB -ne 'insurepulse' -or $env:POSTGRES_USER -ne 'insurepulse' -or
                 ($env:POSTGRES_HOST -and $env:POSTGRES_HOST -ne '127.0.0.1')) {
                 throw 'Expected the local Compose database configuration.'
@@ -71,8 +71,9 @@ try {
             if ($LASTEXITCODE) { throw 'Temporary database creation failed.' }
             try {
                 $env:POSTGRES_DB = $testDb
-                & .\mvnw.cmd -B -ntp test '-Dtest=FeedbackAcceptanceIT'
-                if ($LASTEXITCODE) { throw 'Feedback acceptance failed.' }
+                $method = if ($Action -eq 'qa-e2e') { 'qaWorkspace' } else { 'realUsersAndBothSearchEngines' }
+                & .\mvnw.cmd -B -ntp test "-Dtest=FeedbackAcceptanceIT#$method"
+                if ($LASTEXITCODE) { throw "$Action failed." }
             } finally {
                 & docker exec -u postgres SalesPulse-postgres dropdb $testDb
                 if ($LASTEXITCODE) { throw "Check temporary database $testDb" }
