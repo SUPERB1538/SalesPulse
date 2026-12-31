@@ -456,6 +456,52 @@
         ]
       }
     },
+    "/api/v1/feedback/drafts/{id}/versions/{version}/suggestions": {
+      "post": {
+        "tags": [
+          "suggestion-controller"
+        ],
+        "summary": "为本人当前草稿生成待确认建议，不写入或发布",
+        "operationId": "suggestFeedback",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackSuggestion"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/system/health": {
       "get": {
         "tags": [
@@ -1198,6 +1244,93 @@
           "rawMessage",
           "savedAt",
           "version"
+        ]
+      },
+      "FeedbackSuggestion": {
+        "type": "object",
+        "properties": {
+          "customerStage": {
+            "type": "string",
+            "enum": [
+              "LEAD",
+              "NEEDS_CONFIRMED",
+              "SOLUTION",
+              "PROPOSAL",
+              "APPLICATION",
+              "WON",
+              "LOST",
+              "ON_HOLD"
+            ]
+          },
+          "intentLevel": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D"
+            ]
+          },
+          "objectionCode": {
+            "type": "string",
+            "enum": [
+              "PRICE",
+              "COVERAGE",
+              "EXCLUSION",
+              "TRUST",
+              "UNDERWRITING",
+              "SERVICE",
+              "COMPETITOR",
+              "OTHER"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "suggestedNextAction": {
+            "type": "string"
+          },
+          "dueText": {
+            "type": "string"
+          },
+          "nextActionDueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "model"
+            ]
+          },
+          "modelVersion": {
+            "type": "string"
+          },
+          "ruleVersion": {
+            "type": "string"
+          },
+          "uncertainFields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "customerStage",
+                "intentLevel",
+                "objectionCode",
+                "summary",
+                "suggestedNextAction",
+                "nextActionDueAt"
+              ]
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "provider",
+          "ruleVersion",
+          "summary",
+          "uncertainFields"
         ]
       },
       "Probe": {

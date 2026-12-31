@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, FilePenLine, LockKeyhole, NotebookPen, Plus, RefreshCw, Save } from 'lucide-react'
 import { api, ApiError, read } from './session'
 import { draftTime, products, resumeDraft, validateDraft, type Draft, type DraftInput, type DraftWorkspace } from './feedback'
+import { SuggestionPanel } from './SuggestionPanel'
 import './feedback.css'
 
 const endpoint = '/api/v1/feedback/drafts'
@@ -99,6 +100,8 @@ export default function Feedback({ account }: { account: string }) {
   </section>
   if (!list.data && !list.error) return <p role="status">正在读取草稿…</p>
   const length = [...input.rawMessage].length
+  const latest = list.data?.recent.find(row => row.draftId === input.draftId)
+  const outdated = latest && input.baseVersion && latest.version > input.baseVersion
   return <div className="feedback">
     <div className="title-row"><div><h1>销售反馈</h1><p>记录客户跟进，保存后可继续编辑。</p></div>
       <button className="new-draft" disabled={pending} onClick={() => open()}><Plus size={17}/>新建草稿</button>
@@ -137,6 +140,10 @@ export default function Feedback({ account }: { account: string }) {
             <><CheckCircle2 size={16}/>已保存草稿 · 第 {input.baseVersion} 版</> : '草稿不会发布或进入检索'}</span>
           <button disabled={!dirty || pending || !list.data} type="submit"><Save size={17}/>保存草稿</button>
         </div>
+        {outdated ? <p role="alert">此草稿有更新版本，请重新打开。</p> :
+          !dirty && !pending && !list.error && input.draftId && input.baseVersion &&
+            <SuggestionPanel key={input.draftId + ':' + input.baseVersion}
+              id={input.draftId} version={input.baseVersion} onDenied={failure}/>}
       </form>
       <aside aria-label="最近草稿">
         <div className="draft-heading"><h2>最近草稿</h2>

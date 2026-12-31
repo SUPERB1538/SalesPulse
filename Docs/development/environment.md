@@ -160,7 +160,7 @@ docker compose up -d --wait postgres redis minio
 - `verify` 在随机本机端口运行集成测试，再生成可执行 JAR。测试使用配置指向的本地开发库，会执行待应用的迁移。事务测试只在当前事务内设置标记。
 - `run` 启动 API，按 Ctrl+C 停止。若 8080 已被占用，可以在当前终端指定另一个 `API_PORT`。
 - `package` 跳过集成测试，可在 PostgreSQL 和 Redis 未运行时打包。产物位于工程的 `target/insurepulse-api-0.1.0-SNAPSHOT.jar`。
-- 脚本只读取根目录 `.env` 中的 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、主机及端口变量，MinIO 连接、凭据和桶配置、`INGEST_WORKER_PASSWORD`、`CLAMD_PORT`，以及 `KEYCLOAK_REALM`、`OIDC_ISSUER_URI` 和 `OIDC_AUDIENCE`。已设置的进程环境变量优先。请勿用生产凭据运行本地脚本。
+- 脚本只读取根目录 `.env` 中的 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、主机及端口变量，MinIO 连接、凭据和桶配置、`INGEST_WORKER_PASSWORD`、`CLAMD_PORT`，独立的建议服务凭据 `FEEDBACK_AI_PASSWORD`，以及 `KEYCLOAK_REALM`、`OIDC_ISSUER_URI` 和 `OIDC_AUDIENCE`。已设置的进程环境变量优先。请勿用生产凭据运行本地脚本。
 
 在 IntelliJ IDEA 中打开 [pom.xml](../../Backend/Java/insurepulse-api/pom.xml)，选用 JDK 17 和 Maven Wrapper，运行 `com.insurepulse.InsurePulseApplication`。直接使用 IDE 或 JAR 启动时需自行提供上述环境变量。直接调用 Maven 时，将 `INSUREPULSE_INTEGRATION_TESTS` 设为 `true` 才会启用集成测试。
 
@@ -232,7 +232,7 @@ docker compose up -d --wait --wait-timeout 180 milvus opensearch
 
 ## React 前端与三端联调
 
-[insurepulse-web](../../Frontend/insurepulse-web) 使用 React 19、TypeScript 5、Vite、Ant Design 5、React Router 和 TanStack Query。工作台接入 Keycloak 登录，显示业务账户和授权范围内的示例记录，见 [W2 验收说明](week-02.md)。页面 `/feedback` 支持保存和编辑私人跟进草稿，升级演示数据及四账号验收见 [W4 Day 1](week-04.md)。页面 `/knowledge` 管理文档和当前版本。启动 Vite 后执行 `pnpm --dir Frontend/insurepulse-web smoke:library`，所需进程和合成数据说明见 [W3 Day 5](week-03.md#day-5-知识库页面与原件下载)。使用本机的 Node.js 26.15.1、pnpm 12.30.1 和仓库中的锁文件。
+[insurepulse-web](../../Frontend/insurepulse-web) 使用 React 19、TypeScript 5、Vite、Ant Design 5、React Router 和 TanStack Query。工作台接入 Keycloak 登录，显示业务账户和授权范围内的示例记录，见 [W2 验收说明](week-02.md)。页面 `/feedback` 支持保存和编辑私人跟进草稿，升级演示数据及四账号验收见 [W4 Day 1](week-04.md)。使用「生成建议」时需要 Python AI，默认在本机按规则提取，模型配置留空，详见 [W4 Day 2](week-04.md#day-2-跟进建议)。页面 `/knowledge` 管理文档和当前版本。启动 Vite 后执行 `pnpm --dir Frontend/insurepulse-web smoke:library`，所需进程和合成数据说明见 [W3 Day 5](week-03.md#day-5-知识库页面与原件下载)。使用本机的 Node.js 26.15.1、pnpm 12.30.1 和仓库中的锁文件。
 
 ### 本地启动
 

@@ -125,7 +125,7 @@ pnpm --dir Frontend/insurepulse-web smoke:ingest
 
 ### 本机启动与验收
 
-沿用 Day 2 的 `INGEST_WORKER_PASSWORD` 和本机 Milvus 配置。从仓库根目录执行。首次使用先准备 Worker 依赖与模型。本机已有完整模型时，`model` 只校验文件。若在其他目录准备了相同版本，可设置进程变量 `BGE_M3_DIR`。
+沿用 Day 2 的 `INGEST_WORKER_PASSWORD` 和本机 Milvus 配置。从仓库根目录执行。首次使用先准备 Worker 依赖与模型。本机已有完整模型时，`model` 只校验文件。若已在其他目录准备相同版本，可在根目录 `.env` 设置 `BGE_M3_DIR`，例如 `BGE_M3_DIR=D:/Develop/AI/Models/BGE-M3`。进程环境变量优先，其次读取 `.env`（相对路径从仓库根目录解析），两处均未指定时使用 `.local/bge-m3`。
 
 ```powershell
 .\Backend\Python\dev.ps1 sync
@@ -138,6 +138,14 @@ pnpm --dir Frontend/insurepulse-web smoke:ingest
 ```powershell
 .\Backend\Python\dev.ps1 vectors
 ```
+
+仅验证模型与 Milvus 时，确保本机已安装向量依赖且 etcd、MinIO、Milvus 已就绪。从仓库根目录运行以下命令，无需启动前端、Java API 或 Python AI 服务。
+
+```powershell
+uv --directory Backend/Python/insurepulse-worker run --offline --locked --extra vector python tests/embedding_smoke.py
+```
+
+[本机检索验收脚本](../../Backend/Python/insurepulse-worker/tests/embedding_smoke.py) 输出实际模型目录和设备，检查 1024 维归一化向量。它使用独立的临时集合写入三条合成段落，检查中文问题首条命中、租户及版本过滤，结束时清理该集合。
 
 `vectors` 和 `worker` 是同一 Worker 工程的两个启动模式。前者持续处理向量，后者执行 Day 2 的原件扫描交接和解析。单次轮询可用 `vector-once`。新环境先按 Day 2 准备演示数据并运行 `smoke:ingest`。只处理已有的已解析样例时，无需启动扫描器。等向量任务完成后，保持 Java 运行，留出 5173 端口，在另一终端执行以下命令。
 

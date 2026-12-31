@@ -4,8 +4,22 @@ from uuid import uuid4
 import numpy as np
 import pytest
 from insurepulse_worker.chunks import chunk_parts, embedding_text
-from insurepulse_worker.embedding import DIM, MODEL, normalized
+from insurepulse_worker.embedding import DIM, MODEL, model_path, normalized
 from insurepulse_worker.vectors import FIELDS, candidates, index_document, process_one
+
+
+def test_model_directory_precedence(tmp_path, monkeypatch):
+    monkeypatch.delenv("BGE_M3_DIR", raising=False)
+    settings = tmp_path / ".env"
+    settings.write_text("BGE_M3_DIR=\n", encoding="utf-8")
+    assert model_path(tmp_path) == tmp_path / ".local" / "bge-m3"
+    settings.write_text("BGE_M3_DIR=models/BGE-M3\n", encoding="utf-8")
+    assert model_path(tmp_path) == tmp_path / "models" / "BGE-M3"
+    other = tmp_path.parent / "shared models" / "BGE-M3"
+    settings.write_text(f"BGE_M3_DIR={other.as_posix()}\n", encoding="utf-8")
+    assert model_path(tmp_path) == other
+    monkeypatch.setenv("BGE_M3_DIR", str(tmp_path))
+    assert model_path(tmp_path) == tmp_path
 
 
 def part(number, text, page=None, kind="paragraph"):

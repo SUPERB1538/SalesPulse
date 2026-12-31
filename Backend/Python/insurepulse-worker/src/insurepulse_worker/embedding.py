@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import requests
+from dotenv import dotenv_values
 
 REVISION = "5617a9f61b028005a4858fdac845db406aefb181"
 MODEL = f"BAAI/bge-m3@{REVISION}"
@@ -22,12 +23,23 @@ FILES = {
 }
 
 
-def model_path():
-    root = next(
-        (p for p in Path(__file__).resolve().parents if (p / "compose.yaml").is_file()),
-        Path.cwd(),
-    )
-    return Path(os.environ.get("BGE_M3_DIR", root / ".local" / "bge-m3"))
+def model_path(root: Path | None = None) -> Path:
+    if root is None:
+        root = next(
+            (
+                p
+                for p in Path(__file__).resolve().parents
+                if (p / "compose.yaml").is_file()
+            ),
+            Path.cwd(),
+        )
+    override = os.getenv("BGE_M3_DIR")
+    if override:
+        return Path(override).expanduser()
+    directory = dotenv_values(root / ".env", interpolate=False).get("BGE_M3_DIR")
+    if directory:
+        return root / Path(directory).expanduser()
+    return root / ".local" / "bge-m3"
 
 
 def verify_model(download=False):
@@ -90,5 +102,5 @@ def normalized(values, count):
 
 
 if __name__ == "__main__":
-    verify_model(download=True)
-    print(f"Verified {MODEL}")
+    folder = verify_model(download=True)
+    print(f"Verified {MODEL} in {folder}")

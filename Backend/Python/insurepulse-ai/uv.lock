@@ -247,6 +247,7 @@ dependencies = [
     { name = "httpx" },
     { name = "insurepulse-search" },
     { name = "pydantic" },
+    { name = "python-dotenv" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -262,6 +263,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "insurepulse-search", editable = "../insurepulse-search" },
     { name = "pydantic", specifier = ">=2.10,<3" },
+    { name = "python-dotenv", specifier = ">=1.0,<2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34,<1" },
 ]
 

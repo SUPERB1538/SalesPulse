@@ -137,6 +137,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback/drafts/{id}/versions/{version}/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 为本人当前草稿生成待确认建议，不写入或发布 */
+        post: operations["suggestFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/knowledge-bases": {
         parameters: {
             query?: never;
@@ -368,6 +385,24 @@ export interface components {
             savedAt: string;
             /** Format: int32 */
             version: number;
+        };
+        FeedbackSuggestion: {
+            /** @enum {string} */
+            customerStage?: "LEAD" | "NEEDS_CONFIRMED" | "SOLUTION" | "PROPOSAL" | "APPLICATION" | "WON" | "LOST" | "ON_HOLD";
+            dueText?: string;
+            /** @enum {string} */
+            intentLevel?: "A" | "B" | "C" | "D";
+            modelVersion?: string;
+            /** Format: date-time */
+            nextActionDueAt?: string;
+            /** @enum {string} */
+            objectionCode?: "PRICE" | "COVERAGE" | "EXCLUSION" | "TRUST" | "UNDERWRITING" | "SERVICE" | "COMPETITOR" | "OTHER";
+            /** @enum {string} */
+            provider: "rules" | "model";
+            ruleVersion: string;
+            suggestedNextAction?: string;
+            summary: string;
+            uncertainFields: ("customerStage" | "intentLevel" | "objectionCode" | "summary" | "suggestedNextAction" | "nextActionDueAt")[];
         };
         Identity: {
             issuer: string;
@@ -716,6 +751,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["FeedbackDraft"];
+                };
+            };
+        };
+    };
+    suggestFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["FeedbackSuggestion"];
                 };
             };
         };

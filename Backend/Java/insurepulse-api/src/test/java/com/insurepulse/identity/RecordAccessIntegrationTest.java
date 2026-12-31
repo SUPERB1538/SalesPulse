@@ -5,6 +5,8 @@ import java.util.UUID;
 
 import com.insurepulse.feedback.DraftService;
 import com.insurepulse.feedback.DraftService.DraftInput;
+import com.insurepulse.feedback.SuggestionClient;
+import com.insurepulse.feedback.SuggestionController;
 import org.jooq.DSLContext;
 import org.jooq.exception.DataAccessException;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,11 +15,13 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "AI_PORT=1")
 @EnabledIfEnvironmentVariable(named = "INSUREPULSE_INTEGRATION_TESTS", matches = "true")
@@ -169,6 +173,47 @@ class RecordAccessIntegrationTest {
                         e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
         assertThat(drafts.save(issuer, "b", key, input("另一个人")).draftId()).isNotEqualTo(first.draftId());
         assertThat(drafts.list(issuer, "a").recent()).hasSize(1);
+    }
+
+    private Jwt token(String user) {
+        return Jwt.withTokenValue("test").header("alg", "test").issuer(issuer).subject(user).build();
+    }
+
+    @Test
+    void suggestionsCheckOwnerAndRejectStaleVersionsBeforeCallingAi() {
+        var draft = drafts.save(issuer, "a", UUID.randomUUID(), input("原文保持不变"));
+        var ai = mock(SuggestionClient.class);
+        var controller = new SuggestionController(drafts, ai);
+        for (String user : List.of("b", "lead", "admin")) {
+            assertThatThrownBy(() -> controller.suggest(token(user), draft.draftId(), 1))
+                    .isInstanceOf(ResponseStatusException.class);
+        }
+        assertThatThrownBy(() -> controller.suggest(token("a"), draft.draftId(), 2))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        verifyNoInteractions(ai);
+        var suggestion = mock(SuggestionClient.FeedbackSuggestion.class);
+        when(ai.generate(draft)).thenReturn(suggestion);
+        assertThat(controller.suggest(token("a"), draft.draftId(), 1)).isSameAs(suggestion);
+        assertThat(drafts.detail(issuer, "a", draft.draftId())).isEqualTo(draft);
+        assertThat(sql.fetchCount(sql.selectFrom("feedback_draft"))).isOne();
+    }
+
+    @Test
+    void dropsSuggestionIfDraftChangesOrAccessExpiresWhileWaiting() {
+        var draft = drafts.save(issuer, "a", UUID.randomUUID(), input("原文"));
+        var ai = mock(SuggestionClient.class);
+        var controller = new SuggestionController(drafts, ai);
+        when(ai.generate(any())).thenAnswer(invocation -> {
+            drafts.save(issuer, "a", UUID.randomUUID(), new DraftInput(draft.draftId(), 1, null, null, "新版本", null));
+            return null;
+        }).thenAnswer(invocation -> {
+            sql.execute("DELETE FROM role_action WHERE tenant_id = ? AND action_code = 'followup.create'", tenant);
+            return null;
+        });
+        assertThatThrownBy(() -> controller.suggest(token("a"), draft.draftId(), 1))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        assertThatThrownBy(() -> controller.suggest(token("a"), draft.draftId(), 2))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
     }
 
     @Test

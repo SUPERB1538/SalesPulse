@@ -1,0 +1,20 @@
+{
+  "note": {
+    "rawMessage": "已确认需求，购买意向较强，客户担心保费太贵。",
+    "nextAction": "明天 14:30 电话回访",
+    "savedAt": "2027-01-25T16:15:00Z"
+  },
+  "suggestion": {
+    "customerStage": "NEEDS_CONFIRMED",
+    "intentLevel": "A",
+    "objectionCode": "PRICE",
+    "summary": "已确认需求，购买意向较强，客户担心保费太贵",
+    "suggestedNextAction": "明天 14:30 电话回访",
+    "provider": "rules",
+    "modelVersion": null,
+    "ruleVersion": "feedback-v1",
+    "dueText": "明天 14:30",
+    "nextActionDueAt": "2027-01-27T14:30:00+08:00",
+    "uncertainFields": ["intentLevel", "objectionCode", "nextActionDueAt"]
+  }
+}

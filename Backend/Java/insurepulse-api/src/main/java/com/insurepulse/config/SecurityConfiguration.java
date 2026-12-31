@@ -67,7 +67,8 @@ public class SecurityConfiguration {
                                 "/api/v1/access/records", "/api/v1/access/records/{id}").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/feedback/drafts",
                                 "/api/v1/feedback/drafts/{id}").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/feedback/drafts").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/feedback/drafts",
+                                "/api/v1/feedback/drafts/{id}/versions/{version}/suggestions").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/knowledge-bases",
                                 "/api/v1/knowledge-bases/{baseId}/documents",
                                 "/api/v1/knowledge-bases/{baseId}/published",

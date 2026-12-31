@@ -45,10 +45,22 @@
 .draft-grid [role=alert], .draft-grid b, .draft-tip .over { color: #b1363d }
 .draft-grid [role=alert] { font-size: 14px; padding: 0 25px 15px }
 .draft-grid aside [role=alert] { padding-top: 15px }
+.suggestions { border-top: 1px solid var(--border); background: #fafaff; overflow-wrap: anywhere }
+.suggestions .draft-heading { min-height: 60px; border: 0; padding-block: 12px }
+.suggestions .draft-heading h2 { font-size: 16px }
+.suggestions .reload { color: var(--accent); font-weight: 600 }
+.suggestion-source { font-size: 13px; color: #606883; padding: 0 25px 14px }
+.suggestions dl { padding: 0 25px 15px; margin: 0; font-size: 14px }
+.suggestions dl div { display: grid; grid-template-columns: 72px minmax(0,1fr); gap: 8px;
+  line-height: 1.65; padding: 10px 0; border-top: 1px solid var(--border) }
+.suggestions dt { color: #626c86 }
+.suggestions dd { margin: 0; white-space: pre-wrap }
+.suggestions small { display: inline-block; padding: 1px 6px; background: #fff0d4; color: #854d08; border-radius: 5px }
 @media (max-width: 840px) {
   .draft-grid { grid-template-columns: minmax(0, 1fr); gap: 16px }
 }
 @media (max-width: 680px) {
+  .suggestion-source, .suggestions dl { padding-inline: 16px }
   .feedback .title-row { align-items: flex-start; gap: 8px }
   .feedback .new-draft { padding: 8px 10px; font-size: 13px }
   .draft-heading, .draft-actions, .draft-row { padding: 14px 16px; min-height: 58px }
