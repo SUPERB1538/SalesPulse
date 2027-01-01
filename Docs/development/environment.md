@@ -160,7 +160,7 @@ docker compose up -d --wait postgres redis minio
 - `verify` 在随机本机端口运行集成测试，再生成可执行 JAR。测试使用配置指向的本地开发库，会执行待应用的迁移。事务测试只在当前事务内设置标记。
 - `run` 启动 API，按 Ctrl+C 停止。若 8080 已被占用，可以在当前终端指定另一个 `API_PORT`。
 - `package` 跳过集成测试，可在 PostgreSQL 和 Redis 未运行时打包。产物位于工程的 `target/insurepulse-api-0.1.0-SNAPSHOT.jar`。
-- 脚本只读取根目录 `.env` 中的 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、主机及端口变量，MinIO 连接、凭据和桶配置、`INGEST_WORKER_PASSWORD`、`CLAMD_PORT`，独立的建议服务凭据 `FEEDBACK_AI_PASSWORD`，以及 `KEYCLOAK_REALM`、`OIDC_ISSUER_URI` 和 `OIDC_AUDIENCE`。已设置的进程环境变量优先。请勿用生产凭据运行本地脚本。
+- 脚本只读取根目录 `.env` 中的 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、主机及端口变量，MinIO 连接、凭据和桶配置、`INGEST_WORKER_PASSWORD`、`CLAMD_PORT`，独立的建议服务凭据 `FEEDBACK_AI_PASSWORD`、[问答工具凭据](week-05.md#day-2-内部问答工具) `QA_TOOL_PASSWORD`，以及 `KEYCLOAK_REALM`、`OIDC_ISSUER_URI` 和 `OIDC_AUDIENCE`。已设置的进程环境变量优先。请勿用生产凭据运行本地脚本。
 
 在 IntelliJ IDEA 中打开 [pom.xml](../../Backend/Java/insurepulse-api/pom.xml)，选用 JDK 17 和 Maven Wrapper，运行 `com.insurepulse.InsurePulseApplication`。直接使用 IDE 或 JAR 启动时需自行提供上述环境变量。直接调用 Maven 时，将 `INSUREPULSE_INTEGRATION_TESTS` 设为 `true` 才会启用集成测试。
 

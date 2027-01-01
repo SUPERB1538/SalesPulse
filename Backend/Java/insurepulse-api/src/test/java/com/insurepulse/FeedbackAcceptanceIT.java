@@ -2,6 +2,7 @@ package com.insurepulse;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import org.jooq.DSLContext;
@@ -11,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -19,6 +22,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("local-seed")
 @EnabledIfEnvironmentVariable(named = "POSTGRES_DB", matches = "insurepulse_w4_[0-9a-f]{32}")
 class FeedbackAcceptanceIT {
+    private static final String TOOL_KEY = UUID.randomUUID().toString();
+
+    @DynamicPropertySource
+    static void toolSecret(DynamicPropertyRegistry properties) {
+        properties.add("QA_TOOL_PASSWORD", () -> TOOL_KEY);
+    }
+
     @Test
     void realUsersAndBothSearchEngines(@LocalServerPort int port, @Autowired DSLContext sql) throws Exception {
         runBrowser(port, sql, "publication-smoke");
@@ -39,6 +49,7 @@ class FeedbackAcceptanceIT {
                 .redirectErrorStream(true).redirectOutput(log);
         runner.environment().put("API_PORT", Integer.toString(port));
         runner.environment().put("TEST_TENANT", tenant);
+        runner.environment().put("QA_TOOL_PASSWORD", TOOL_KEY);
         runner.environment().put("PYTHONUTF8", "1");
         var process = runner.start();
         try {

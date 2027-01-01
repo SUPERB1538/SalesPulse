@@ -24,7 +24,7 @@ async function login(user) {
     assert.equal(response.status, expected, user + ' ' + path + ' HTTP ' + response.status)
     if (expected === 200) return response.json()
   }
-  return { page, button, request }
+  return { page, button, request, auth }
 }
 
 async function draft({ page, button }, text) {
@@ -81,6 +81,55 @@ async function search(actor, text, expected) {
   assert.equal(evidence.summary, expected.summary)
 }
 
+// Only this Node harness acts as the tool gateway. No service credential enters the SPA.
+async function qaTools(actor, scopeCode, expectedIds) {
+  async function write(path, method, body) {
+    const response = await fetch(api + '/api/v1/qa/threads' + path, {
+      method, redirect: 'error', body: JSON.stringify(body),
+      headers: { ...actor.auth(), 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' },
+    })
+    assert.equal(response.status, 200)
+    return response.json()
+  }
+  const thread = await write('', 'POST', { title: '授权检索验收' })
+  const base = thread.scope.libraries[0].id
+  const bound = await write('/' + thread.id + '/bindings', 'PUT', { baseVersion: thread.version, baseIds: [base] })
+  const url = api + '/internal/v1/qa/threads/' + thread.id + '/versions/' + bound.version
+  const service = { 'X-QA-Key': process.env.QA_TOOL_PASSWORD }
+  const response = await fetch(url + '/grant', {
+    method: 'POST', redirect: 'error', headers: { ...actor.auth(), ...service },
+  })
+  assert.equal(response.status, 200)
+  const { token } = await response.json()
+  const read = async (path, status = 200) => {
+    const result = await fetch(url + path, { redirect: 'error', headers: { ...service, 'X-QA-Grant': token } })
+    assert.equal(result.status, status)
+    assert.match(result.headers.get('cache-control'), /no-store/)
+    if (status === 200) return result.json()
+  }
+  const scope = await read('/scope')
+  assert.equal(scope.tenantId, TEST_TENANT)
+  assert.equal(scope.baseId, base)
+  assert.equal(scope.scopeCode, scopeCode)
+  assert.deepEqual(scope.feedback.map(row => row.id).sort(), expectedIds.toSorted())
+  const latest = await read('/latest')
+  assert.deepEqual(latest.feedback.map(row => row.id).sort(), expectedIds.toSorted())
+  assert.ok(latest.feedback.every(row => !('rawMessage' in row) && !('customerRef' in row)))
+  return read
+}
+
+async function searchWithQaGrant(read, expected) {
+  const { feedback } = await read('/scope')
+  const scope = feedback.map(({ id, version }) => ({ id, revision: version }))
+  worker.stdin.write(JSON.stringify({ scope, text: expected.summary }) + '\n')
+  const { dense, lexical } = await receive()
+  const key = TEST_TENANT + ':' + expected.id + ':' + expected.revision
+  assert.equal(dense[0], key)
+  assert.equal(lexical[0], key)
+  const evidence = await read('/feedback/' + expected.id + '/revisions/' + expected.revision)
+  assert.equal(evidence.summary, expected.summary)
+}
+
 async function waitReady(actor, count) {
   for (let i = 0; i < 100; i++) {
     const rows = await actor.request('')
@@ -125,12 +174,21 @@ try {
   await admin.request('/' + idA + '/revisions/1/evidence', null, 404)
   await search(admin, first.summary)
   await search(lead, second.summary, second)
+  const salesTools = await qaTools(a, 'A0', [idA])
+  const leadTools = await qaTools(lead, 'A1', [idA, idB])
+  await salesTools('/feedback/' + idB + '/revisions/1', 404)
+  await searchWithQaGrant(salesTools, first)
+  await searchWithQaGrant(leadTools, second)
   const latest = await publish(a, '住院医疗保险免赔额', true)
+  await leadTools('/feedback/' + idA + '/revisions/1', 404)
+  assert.equal((await leadTools('/latest?limit=1')).feedback[0].summary, latest.summary)
   await lead.request('/' + idA + '/revisions/1/evidence', null, 404)
   const history = await lead.request('/' + idA + '/revisions')
   assert.equal(history[1].indexState, 'SUPERSEDED')
   await waitReady(lead, 2)
   await search(lead, latest.summary, latest)
+  await searchWithQaGrant(leadTools, latest)
+  console.log('W5 QA real delegation, A0/A1, latest correction and dual retrieval with evidence passed')
   console.log('W4 private drafts, A0, A1, admin, immutable history and stale evidence passed')
 
   const publishMs = [], queryMs = [], ids = new Set()

@@ -17,6 +17,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtAudienceValidator;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.JwtValidators;
@@ -53,7 +54,10 @@ public class SecurityConfiguration {
     }
 
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+    SecurityFilterChain apiSecurity(HttpSecurity http,
+            @Value("${QA_TOOL_PASSWORD:}") String qaSecret) throws Exception {
+        byte[] expected = qaSecret.strip().getBytes(StandardCharsets.UTF_8);
+        String qaPath = "/internal/v1/qa/threads/{thread}/versions/{version}";
         // Bearer credentials are supplied explicitly. No cookies or login sessions.
         return http
                 .csrf(csrf -> csrf.disable())
@@ -65,6 +69,16 @@ public class SecurityConfiguration {
                                 "/actuator/health/readiness", "/api/v1/system/health",
                                 "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**")
                         .permitAll()
+                        .requestMatchers(HttpMethod.POST, qaPath + "/grant")
+                        .access((authentication, context) -> new AuthorizationDecision(
+                                authentication.get() instanceof JwtAuthenticationToken user && user.isAuthenticated()
+                                && qaKey(expected, context.getRequest().getHeader("X-QA-Key"))))
+                        .requestMatchers(HttpMethod.GET, qaPath + "/scope", qaPath + "/latest",
+                                qaPath + "/feedback/{id}/revisions/{revision}",
+                                qaPath + "/documents/{id}/versions/{documentVersion}/chunks/{ordinal}")
+                        .access((authentication, context) -> new AuthorizationDecision(
+                                context.getRequest().getHeader("Authorization") == null
+                                && qaKey(expected, context.getRequest().getHeader("X-QA-Key"))))
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/identity", "/api/v1/auth/me",
                                 "/api/v1/access/records", "/api/v1/access/records/{id}").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/me/scope", "/api/v1/qa/threads",
@@ -92,6 +106,11 @@ public class SecurityConfiguration {
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()))
                 .build();
+    }
+
+    private static boolean qaKey(byte[] expected, String supplied) {
+        return expected.length >= 32 && supplied != null
+                && MessageDigest.isEqual(expected, supplied.getBytes(StandardCharsets.UTF_8));
     }
 
     @Bean

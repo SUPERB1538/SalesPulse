@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.insurepulse.qa.QaService;
+import com.insurepulse.qa.QaToolClient;
 import com.insurepulse.feedback.DraftService;
 import com.insurepulse.feedback.DraftService.DraftInput;
 import com.insurepulse.feedback.FeedbackIndexQueue;
@@ -41,7 +42,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "AI_PORT=1", "INGEST_WORKER_PASSWORD=synthetic-credential-for-worker-tests-only"})
+        "AI_PORT=1", "QA_TOOL_PASSWORD=" + QaToolClient.SECRET, "INGEST_WORKER_PASSWORD=synthetic-credential-for-worker-tests-only"})
 @EnabledIfEnvironmentVariable(named = "INSUREPULSE_INTEGRATION_TESTS", matches = "true")
 @Transactional
 class RecordAccessIntegrationTest {
@@ -110,6 +111,103 @@ class RecordAccessIntegrationTest {
         sql.execute("INSERT INTO knowledge_member (tenant_id,base_id,membership_id) VALUES (?,?,?), (?,?,?)",
                 tenant, base, a, tenant, base, lead);
         return base;
+    }
+
+    private UUID boundThread(String user, UUID base) {
+        var thread = qa.create(issuer, user, UUID.randomUUID(), new QaService.NewThread("QA"));
+        return qa.bind(issuer, user, thread.id(), UUID.randomUUID(), new QaService.Bindings(1, List.of(base))).id();
+    }
+
+    @Test
+    void qaToolsRequireBothCredentialsAndTheExactLiveThread(@Autowired WebApplicationContext context) throws Exception {
+        UUID base = qaLibrary();
+        UUID id = qa.create(issuer, "a", UUID.randomUUID(), new QaService.NewThread("Empty")).id();
+        new QaToolClient(context, issuer, "a", id, 1).issue(409);
+        qa.bind(issuer, "a", id, UUID.randomUUID(), new QaService.Bindings(1, List.of(base)));
+        new QaToolClient(context, issuer, "lead", id, 2).issue(404);
+        var client = new QaToolClient(context, issuer, "a", id, 2);
+        String key = QaToolClient.SECRET;
+        client.mvc.perform(post(client.path + "/grant").header("Authorization", "Bearer a"))
+                .andExpect(status().isForbidden());
+        client.mvc.perform(post(client.path + "/grant").header("X-QA-Key", key))
+                .andExpect(status().isUnauthorized());
+        String grant = client.issue(200);
+        client.mvc.perform(get(client.path + "/scope").header("X-QA-Key", key)).andExpect(status().isForbidden());
+        client.mvc.perform(get(client.path + "/scope").header("X-QA-Grant", grant))
+                .andExpect(status().isUnauthorized());
+        client.mvc.perform(get(client.path + "/scope").header("X-QA-Key", key).header("X-QA-Grant", grant)
+                .header("Authorization", "Bearer lead")).andExpect(status().isForbidden());
+        client.mvc.perform(get(client.path.replace(id.toString(), UUID.randomUUID().toString()) + "/latest")
+                .header("X-QA-Key", key).header("X-QA-Grant", grant)).andExpect(status().isForbidden());
+        client.mvc.perform(get(client.path.replace("/versions/2", "/versions/1") + "/scope")
+                .header("X-QA-Key", key).header("X-QA-Grant", grant)).andExpect(status().isForbidden());
+        client.read("/latest?limit=51", 400);
+        client.read("/latest?limit=0", 400);
+        qa.bind(issuer, "a", id, UUID.randomUUID(), new QaService.Bindings(2, List.of()));
+        client.read("/scope", 409);
+        client.read("/latest", 409);
+        client.issue(409);
+    }
+
+    @Test
+    void qaLatestIsIndependentOfIndexingAndEvidenceRejectsOldRevisions(
+            @Autowired WebApplicationContext context) throws Exception {
+        UUID base = qaLibrary();
+        UUID id = indexSample();
+        var client = new QaToolClient(context, issuer, "lead", boundThread("lead", base), 2);
+        client.issue(200);
+        var facts = client.read("/latest?limit=1", 200);
+        assertThat(facts.has("asOf")).isTrue();
+        assertThat(facts.at("/feedback/0/summary").asString()).isEqualTo("确认后的保费说明");
+        assertThat(facts.toString()).doesNotContain("customerRef", "rawMessage", "私有草稿内容");
+        assertThat(client.read("/scope", 200).get("feedback").size()).isZero();
+        String evidence = "/feedback/" + id + "/revisions/";
+        client.read(evidence + 1, 404);
+        assertThat(report(queue.claim())).isTrue();
+        ready(lead, 1);
+        var scope = client.read("/scope", 200);
+        assertThat(scope.get("scopeCode").asString()).isEqualTo("A1");
+        assertThat(scope.at("/feedback/0/id").asString()).isEqualTo(id.toString());
+        assertThat(scope.at("/feedback/0/version").asInt()).isOne();
+        assertThat(scope.toString()).doesNotContain("summary", "rawMessage");
+        assertThat(client.read("/scope?afterFeedback=" + id, 200).get("feedback").size()).isZero();
+        assertThat(client.read(evidence + 1, 200)).isEqualTo(facts.at("/feedback/0"));
+        published.confirm(issuer, "a", id, 1, false, UUID.randomUUID(), confirm("更正后"));
+        client.read(evidence + 1, 404);
+        client.read(evidence + 2, 404);
+        var latest = client.read("/latest", 200);
+        assertThat(latest.get("feedback").size()).isOne();
+        assertThat(latest.at("/feedback/0/revision").asInt()).isEqualTo(2);
+        assertThat(latest.at("/feedback/0/summary").asString()).isEqualTo("更正后");
+        sql.execute("DELETE FROM scope_grant WHERE tenant_id=? AND membership_id=?", tenant, lead);
+        client.read("/latest", 409);
+        client.read(evidence + 1, 409);
+    }
+
+    @Test
+    void qaLatestRespectsManagerAclPrivateDraftsAndDisabledAccounts(
+            @Autowired WebApplicationContext context) throws Exception {
+        UUID base = qaLibrary();
+        var first = drafts.save(issuer, "a", UUID.randomUUID(), input("草稿 A")).draftId();
+        var second = drafts.save(issuer, "b", UUID.randomUUID(), input("草稿 B")).draftId();
+        var sales = new QaToolClient(context, issuer, "a", boundThread("a", base), 2);
+        var manager = new QaToolClient(context, issuer, "lead", boundThread("lead", base), 2);
+        sales.issue(200);
+        manager.issue(200);
+        assertThat(manager.read("/latest", 200).get("feedback").size()).isZero();
+        published.confirm(issuer, "a", first, 1, true, UUID.randomUUID(), confirm("第一份"));
+        published.confirm(issuer, "b", second, 1, true, UUID.randomUUID(), confirm("第二份"));
+        var mine = sales.read("/latest", 200).get("feedback");
+        assertThat(mine.size()).isOne();
+        assertThat(mine.get(0).get("id").asString()).isEqualTo(first.toString());
+        assertThat(manager.read("/latest", 200).get("feedback").size()).isEqualTo(2);
+        assertThat(manager.read("/latest?limit=1", 200).at("/feedback/0/id").asString()).isEqualTo(second.toString());
+        sql.execute("UPDATE account SET enabled=false WHERE tenant_id=? AND id=?", tenant, b);
+        assertThat(manager.read("/latest", 200).get("feedback").size()).isOne();
+        sql.execute("DELETE FROM knowledge_member WHERE tenant_id=? AND membership_id=?", tenant, a);
+        sales.read("/latest", 409);
+        sql.execute("UPDATE account SET enabled=false WHERE tenant_id=? AND id=?", tenant, lead);
+        manager.read("/scope", 404);
     }
 
     @Test

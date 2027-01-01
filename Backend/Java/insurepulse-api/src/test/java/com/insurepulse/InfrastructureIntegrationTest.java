@@ -67,6 +67,7 @@ class InfrastructureIntegrationTest {
         assertThat(document.path("openapi").asString()).startsWith("3.");
         assertThat(document.path("paths").has("/actuator/health")).isTrue();
         assertThat(document.path("paths").has("/api/v1/system/health")).isTrue();
+        assertThat(document.path("paths").toString()).doesNotContain("/internal/");
         Files.writeString(Path.of("target", "openapi.json"), document.toString());
     }
 

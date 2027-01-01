@@ -6,6 +6,11 @@ import java.util.List;
 import java.util.UUID;
 
 import com.insurepulse.identity.AccountService;
+import com.insurepulse.qa.QaService;
+import com.insurepulse.qa.QaToolClient;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.context.WebApplicationContext;
 import io.minio.GetObjectArgs;
 import io.minio.MinioClient;
 import io.minio.StatObjectArgs;
@@ -25,12 +30,13 @@ import org.springframework.web.server.ResponseStatusException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "AI_PORT=1")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"AI_PORT=1", "QA_TOOL_PASSWORD=" + QaToolClient.SECRET})
 @EnabledIfEnvironmentVariable(named = "INSUREPULSE_INTEGRATION_TESTS", matches = "true")
 @Transactional
 class KnowledgeIntegrationTest {
     @Autowired DSLContext sql;
     @Autowired AccountService accounts;
+    @MockitoBean JwtDecoder decoder;
     @Autowired KnowledgeService knowledge;
     @Value("${insurepulse.storage.bucket}") String bucket;
     private final UUID tenant = UUID.randomUUID();
@@ -331,6 +337,42 @@ class KnowledgeIntegrationTest {
         accounts.activate(issuer, owner.toString());
         assertThat(sql.fetch("SELECT action FROM release_event")).hasSize(2);
         assertThat(sql.execute("DELETE FROM release_event WHERE tenant_id = ?", tenant)).isZero();
+    }
+
+    @Test
+    void qaToolOnlyResolvesAnAuthorizedPublishedChunk(@Autowired QaService qa,
+            @Autowired WebApplicationContext context) throws Exception {
+        UUID doc = parsed();
+        ready(doc);
+        grantReview(doc);
+        String subject = reader.toString();
+        UUID id = qa.create(issuer, subject, UUID.randomUUID(), new QaService.NewThread("Terms")).id();
+        qa.bind(issuer, subject, id, UUID.randomUUID(), new QaService.Bindings(1, List.of(base)));
+        var client = new QaToolClient(context, issuer, subject, id, 2);
+        client.issue(200);
+        String path = "/documents/" + doc + "/versions/1/chunks/";
+        client.read(path + 1, 404);
+        publish(doc, 1);
+        var scope = client.read("/scope", 200);
+        assertThat(scope.get("tenantId").asString()).isEqualTo(tenant.toString());
+        assertThat(scope.get("baseId").asString()).isEqualTo(base.toString());
+        assertThat(scope.at("/documents/0/id").asString()).isEqualTo(doc.toString());
+        assertThat(scope.at("/documents/0/version").asInt()).isOne();
+        assertThat(client.read("/scope?afterDocument=" + doc, 200).get("documents").size()).isZero();
+        assertThat(client.read("/latest", 200).get("feedback").size()).isZero();
+        var source = client.read(path + 1, 200);
+        assertThat(source.get("chunkId").asString()).isEqualTo(tenant + ":" + doc + ":1:1");
+        assertThat(source.get("body").asString()).isEqualTo("条件\n保障范围");
+        assertThat(client.read(path + 2, 200).get("page").asInt()).isEqualTo(2);
+        client.read(path + 3, 404);
+        client.read(path.replace("/versions/1", "/versions/2") + 1, 404);
+        sql.execute("INSERT INTO document_acl VALUES (?, ?, ?, 'deny')", tenant, doc, reader);
+        client.read(path + 1, 404);
+        assertThat(client.read("/scope", 200).get("documents").size()).isZero();
+        sql.execute("DELETE FROM document_acl WHERE tenant_id=? AND document_id=? AND effect='deny'", tenant, doc);
+        client.read(path + 1, 200);
+        change(owner, doc, 1, "WITHDRAW");
+        client.read(path + 1, 404);
     }
 
     @Test

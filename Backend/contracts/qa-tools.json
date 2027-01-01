@@ -1,0 +1,68 @@
+{
+  "scope": {
+    "tenantId": "c8f6663f-e744-471c-a320-0239c022677a",
+    "baseId": "88f5ea92-86c3-4ada-b14b-1749ee19207b",
+    "scopeCode": "A0",
+    "asOf": "2027-02-02T04:12:03Z",
+    "documents": [
+      {
+        "id": "67c8d2fc-dd3c-4532-a37d-7a25ef9d1d38",
+        "version": 1
+      }
+    ],
+    "feedback": [
+      {
+        "id": "44198f90-26c7-491c-a832-32a0e3710c81",
+        "version": 2
+      }
+    ],
+    "nextDocument": null,
+    "nextFeedback": null
+  },
+  "latest": {
+    "asOf": "2027-02-02T04:12:03Z",
+    "feedback": [
+      {
+        "id": "44198f90-26c7-491c-a832-32a0e3710c81",
+        "revision": 2,
+        "recordedAt": "2027-02-02T03:15:00Z",
+        "confirmedAt": "2027-02-02T04:09:00Z",
+        "productCode": "CI",
+        "summary": "客户希望比较两种缴费期限。",
+        "customerStage": "SOLUTION",
+        "intentLevel": "B",
+        "objectionCode": "PRICE",
+        "nextAction": "准备缴费期限对比",
+        "dueAt": null
+      }
+    ]
+  },
+  "feedback": {
+    "id": "44198f90-26c7-491c-a832-32a0e3710c81",
+    "revision": 2,
+    "recordedAt": "2027-02-02T03:15:00Z",
+    "confirmedAt": "2027-02-02T04:09:00Z",
+    "productCode": "CI",
+    "summary": "客户希望比较两种缴费期限。",
+    "customerStage": "SOLUTION",
+    "intentLevel": "B",
+    "objectionCode": "PRICE",
+    "nextAction": "准备缴费期限对比",
+    "dueAt": null
+  },
+  "passage": {
+    "documentId": "67c8d2fc-dd3c-4532-a37d-7a25ef9d1d38",
+    "version": 1,
+    "filename": "演示说明.txt",
+    "validFrom": "2027-02-01T00:00:00Z",
+    "validUntil": null,
+    "chunkId": "c8f6663f-e744-471c-a320-0239c022677a:67c8d2fc-dd3c-4532-a37d-7a25ef9d1d38:1:2",
+    "ordinal": 2,
+    "page": null,
+    "firstParagraph": 2,
+    "lastParagraph": 2,
+    "startOffset": 0,
+    "endOffset": 8,
+    "body": "示例缴费期限说明"
+  }
+}
