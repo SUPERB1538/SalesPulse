@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Day 1 已完成 | 独立入口、私人会话、绑定与范围快照 | 账号隔离、撤权、空绑定、幂等与并发 |
 | Day 2 已完成 | Java 为问答提供内部作用域、最新记录和证据读取接口 | 身份与会话绑定，按当前版本及权限取数 |
-| Day 3 计划 | FastAPI、LangGraph 路由与混合取证 | Milvus、OpenSearch、RRF 融合，回查 PostgreSQL |
+| Day 3 已完成 | FastAPI、LangGraph 路由与混合取证 | Milvus、OpenSearch、RRF 融合，回查 PostgreSQL |
 | Day 4 计划 | OpenAI 兼容模型、SSE、Redis 限流和连接管理 | 引用白名单、拒答、超时与断线处理 |
 | Day 5 计划 | 对话消息、证据面板和端到端验收 | 同题异权、来源回溯、异常回退 |
 
@@ -97,3 +97,46 @@ if (-not (Select-String -Quiet -LiteralPath .env -Pattern '^QA_TOOL_PASSWORD='))
 
 - 数据库和 HTTP 集成测试覆盖空绑定、跨会话、当前版本、权限撤销、文档片段定位、ACL 拒绝和撤回。单元测试模拟 Redis 记录丢失、过期、损坏和服务不可用。
 - `qa-e2e` 使用四个真实本机账号验证独立页面、绑定、并发与隔离。`feedback-e2e` 中的 Node 验收进程代行内部调用方，使用临时服务凭据，验证销售 A 只见自己的记录、主管 C 见两名直属销售的记录。随后按 Java 授权清单访问本地 BGE-M3、Milvus 与 OpenSearch，回查反馈证据，并验证更正前的修订失效。此处不调用外部模型。
+
+## Day 3 混合检索与证据复核
+
+承接 [Day 2 提交](https://github.com/SUPERB1538/SalesPulse/commit/98665b21584df62a863c521f37e8a37947ce54b8)。[FastAPI 和 LangGraph](../../Backend/Python/insurepulse-ai/src/insurepulse_ai/qa.py) 根据问题选择来源，返回已核对权限及版本的证据候选。此阶段不调用生成模型，页面尚不能发送问题。
+
+### 本机启动
+
+先按 [Python 环境](environment.md#python-ai-与-worker) 准备检索服务和 CA 证书，按 Day 2 准备 `QA_TOOL_PASSWORD`。AI 和 Worker 共享 [BGE-M3 权重与校验逻辑](../../Backend/Python/insurepulse-search/src/insurepulse_search/embedding.py)，沿用 `BGE_M3_DIR`。两者有独立的虚拟环境，各自加载模型，同时运行时需要为两个实例预留内存或显存。
+
+```powershell
+./Backend/Python/dev.ps1 model
+uv --directory Backend/Python/insurepulse-worker sync --locked --extra vector --inexact
+uv --directory Backend/Python/insurepulse-ai sync --locked --extra vector --inexact
+# 手动联调时，在不同终端分别启动 Java 和带检索依赖的 FastAPI
+./Backend/Java/insurepulse-api/dev.ps1 run
+./Backend/Python/dev.ps1 qa
+```
+
+`qa` 和 `ai` 共用一个服务端口，启动其中一个即可。`ai` 默认安装的依赖可用于健康检查和反馈建议。完整问答检索使用 `qa`。就绪检查只探测索引服务，首次向量查询才加载模型。
+
+### 内部调用与结果
+
+受信调用方使用 Day 2 签发的短时授权，向 Python 发送 `POST /internal/v1/qa/threads/{thread}/versions/{version}/retrieve`。必须带 `X-QA-Key` 和 `X-QA-Grant`，禁止携带用户 Authorization。请求体只接受问题，如 `{"question":"对照条款和客户反馈，住院医疗保险免赔额是多少？"}`。长度为 1 至 500 字符。连续长数字、邮箱等命中脱敏规则时返回 422。该检查不能识别全部个人信息。接口不进入公开 OpenAPI。图执行时关闭追踪，不持久化问题、凭据和证据。
+
+| 路由 | 处理方式 |
+| --- | --- |
+| `latest` | “我的最新跟进”等通用列表直接从 Java 读取最多 10 条当前反馈，保留记录和确认时间。带具体主题的反馈问题走索引。 |
+| `documents` / `feedback` | 条款、合同等查文档，客户反馈、异议等查已确认反馈。 |
+| `mixed` | 同时涉及两类来源或规则无法明确区分时，按授权查两类。 |
+| `unsupported` | 命中统计、导出、跨部门等规则时只核验范围，返回空证据。 |
+
+1. [Java 工具客户端](../../Backend/Python/insurepulse-ai/src/insurepulse_ai/qa_tools.py) 独立翻页获取两类允许访问的 ID 和版本。每类每页最多 50 条，最多 10 页。任何一类为空时跳过该类索引。权限、库或租户发生变化时中止。
+2. [检索与排序](../../Backend/Python/insurepulse-ai/src/insurepulse_ai/qa_search.py) 按租户、授权 ID 和对应版本预过滤，文档另限定知识库。Milvus 向量检索与 OpenSearch BM25 并行。每类来源的每条检索路径取前 10 个去重候选，以 RRF 累加各路的 `1 / (60 + 名次)`，同分按最佳名次、主键依次排序。
+3. 最多回查前 10 个候选，通过 Java 再次校验当前权限和版本，只采用 PostgreSQL 返回的内容。单条证据 404 时跳过，最多返回 5 条。认证失败、授权失效或版本冲突时中止。分页超限、检索失败或响应契约异常返回 503，不使用部分结果。
+4. 响应含 `intent`、`status`、`asOf` 和 `evidence`。每条证据有 `kind`、`source`、`ranks`、`rrf`。最新记录没有索引名次或融合分。状态 `verified` 表示来源已通过访问权限和版本复核，仍需判断证据与问题的相关性及充分性。`no_evidence` 和 `unsupported` 均返回空列表。
+
+### Day 3 验收
+
+准备好两个向量环境后运行上方验证命令。两项独立验收自行启动临时服务，使用临时库，运行时请留出 5173 端口。检索验收以离线模式加载已安装的向量依赖。
+
+- Java 84 项、Python 118 项、前端 13 项通过。另通过 Ruff、OpenAPI 对照、TypeScript、生产构建和检索连接检查。[Python 测试](../../Backend/Python/insurepulse-ai/tests/test_qa.py) 涵盖路由、分页、跨页排序、RRF 去重、空授权、撤权、错误定位及上游故障。
+- `qa-e2e` 验证四账号访问隔离、绑定与刷新、并发和 8 档屏宽。`feedback-e2e` 使用真实 Keycloak 登录、本机 BGE-M3、Milvus、OpenSearch 和 [FastAPI 应用内请求](../../Backend/Python/insurepulse-ai/tests/qa_acceptance.py)。同题下销售 A 无法得到同事的记录，主管 C 的两路检索都将目标记录排在第一。更正后只返回新修订。
+- 测试文档从合成的已解析条款开始，不覆盖原件上传与扫描。Worker 实际分块和写入双索引，经两个账号提交、审批及发布后，同一问题取回条款正文和销售反馈。退出时清理合成索引记录与临时数据库。该样例用于核对流程与权限，未评估大规模召回率或答案质量。

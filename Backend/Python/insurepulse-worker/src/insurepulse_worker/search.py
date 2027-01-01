@@ -5,16 +5,17 @@ from contextlib import closing
 from uuid import UUID
 
 import requests
+from insurepulse_search.candidates import DOCUMENT_INDEX as INDEX
+from insurepulse_search.candidates import document_terms as candidates
 from insurepulse_search.probes import open_search
 from insurepulse_search.settings import SearchSettings
 from opensearchpy.exceptions import OpenSearchException
 from pymilvus.exceptions import MilvusException
 
-from .embedding import MODEL
 from .ingest import IngestClient
 from .vectors import COLLECTION, FIELDS, NUMBERS, connect, metadata
 
-INDEX = "insurepulse_documents_smartcn_v1"
+__all__ = ["candidates"]
 KEYS = (*FIELDS, "classification", "model", "chunk_id")
 MAPPING = {
     "dynamic": "strict",
@@ -129,44 +130,6 @@ def synchronize(client, db, job):
     if lexical_count(client, query) != len(ids):
         raise RuntimeError("Unexpected lexical count")
     return ids
-
-
-def candidates(client, text, tenant, base, versions: dict[str, int], limit=10):
-    """Only locators leave the index. Re-authorize every hit through Java."""
-    if not versions or not text.strip():
-        return []
-    allowed = [
-        {
-            "bool": {
-                "filter": [
-                    {"term": {"document": str(UUID(doc))}},
-                    {"term": {"version": int(version)}},
-                ]
-            }
-        }
-        for doc, version in versions.items()
-    ]
-    result = client.search(
-        index=INDEX,
-        body={
-            "size": limit,
-            "_source": ["document", "version", "ordinal", "page", "first", "last"],
-            "query": {
-                "bool": {
-                    "must": [{"match": {"body": text}}],
-                    "filter": [
-                        {"term": {"tenant": str(UUID(tenant))}},
-                        {"term": {"base": str(UUID(base))}},
-                        {"term": {"model": MODEL}},
-                        {"bool": {"should": allowed, "minimum_should_match": 1}},
-                    ],
-                }
-            },
-        },
-    )
-    if result["timed_out"] or result["_shards"]["failed"]:
-        raise RuntimeError("Incomplete lexical search")
-    return result["hits"]["hits"]
 
 
 ERRORS = (

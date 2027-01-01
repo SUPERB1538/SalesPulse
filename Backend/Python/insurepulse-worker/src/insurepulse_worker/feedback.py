@@ -1,20 +1,23 @@
 """Index confirmed sales feedback separately from knowledge documents."""
 
-import json
 import logging
 from contextlib import closing
 from uuid import UUID
 
 import requests
+from insurepulse_search.candidates import FEEDBACK as COLLECTION
+from insurepulse_search.candidates import FEEDBACK_INDEX as INDEX
+from insurepulse_search.candidates import feedback_terms as lexical_candidates
+from insurepulse_search.candidates import feedback_vectors as vector_candidates
+from insurepulse_search.candidates import message_id
 from insurepulse_search.probes import open_search
 from insurepulse_search.settings import SearchSettings
 
 from . import search, vectors
-from .embedding import MODEL, REVISION, DenseEncoder
+from .embedding import MODEL, DenseEncoder
 from .ingest import IngestClient
 
-COLLECTION = f"insurepulse_feedback_m3_{REVISION[:12]}_v1"
-INDEX = "insurepulse_feedback_smartcn_v1"
+__all__ = ["lexical_candidates", "vector_candidates"]
 LABELS = ("product", "stage", "intent", "objection")
 FIELDS = ("tenant", "feedback", "model", *LABELS)
 MAPPING = {
@@ -31,12 +34,6 @@ logger = logging.getLogger("insurepulse.feedback")
 def prepare(client, db):
     vectors.prepare_collection(db, COLLECTION, "message_id", FIELDS, ("revision",))
     search.prepare(client, INDEX, MAPPING)
-
-
-def message_id(tenant, feedback, revision):
-    if type(revision) is not int or not 1 <= revision <= 2147483647:
-        raise ValueError("Invalid feedback revision")
-    return f"{UUID(tenant)}:{UUID(feedback)}:{revision}"
 
 
 def vector_rows(db, key):
@@ -88,50 +85,6 @@ def synchronize(client, db, encoder, job):
     ):
         raise RuntimeError("Feedback text readback mismatch")
     return key
-
-
-def authorized_keys(tenant, revisions):
-    # Only use an authorization snapshot from PostgreSQL, never model-supplied IDs.
-    return [message_id(tenant, feedback, rev) for feedback, rev in revisions.items()]
-
-
-def vector_candidates(db, vector, tenant, revisions, limit=10):
-    keys = authorized_keys(tenant, revisions)
-    if not keys:
-        return []
-    return db.search(
-        COLLECTION,
-        [vector.tolist()],
-        anns_field="dense",
-        filter=f'model == "{MODEL}" and message_id in {json.dumps(keys)}',
-        limit=limit,
-        search_params={"metric_type": "COSINE", "params": {"ef": max(64, limit)}},
-        output_fields=["feedback", "revision"],
-        consistency_level="Strong",
-        timeout=20,
-    )[0]
-
-
-def lexical_candidates(client, text, tenant, revisions, limit=10):
-    keys = authorized_keys(tenant, revisions)
-    if not keys or not text.strip():
-        return []
-    result = client.search(
-        index=INDEX,
-        body={
-            "size": limit,
-            "_source": ["feedback", "revision"],
-            "query": {
-                "bool": {
-                    "must": [{"match": {"body": text}}],
-                    "filter": [{"term": {"model": MODEL}}, {"ids": {"values": keys}}],
-                }
-            },
-        },
-    )
-    if result["timed_out"] or result["_shards"]["failed"]:
-        raise RuntimeError("Incomplete feedback search")
-    return result["hits"]["hits"]
 
 
 def process_one(api, client, db, encoder):

@@ -82,6 +82,21 @@ async function search(actor, text, expected) {
 }
 
 // Only this Node harness acts as the tool gateway. No service credential enters the SPA.
+async function publishExample(lead, sales) {
+  const libraries = await fetch(api + '/api/v1/knowledge-bases', { headers: lead.auth(), redirect: 'error' })
+  assert.equal(libraries.status, 200)
+  const [library] = await libraries.json()
+  const url = api + '/api/v1/knowledge-bases/' + library.id + '/documents/' +
+    process.env.TEST_DOCUMENT + '/versions/1/release'
+  for (const [actor, action] of [[lead, 'SUBMIT'], [sales, 'APPROVE'], [lead, 'PUBLISH']]) {
+    const response = await fetch(url, {
+      method: 'POST', redirect: 'error', body: JSON.stringify({ action }),
+      headers: { ...actor.auth(), 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' },
+    })
+    assert.equal(response.status, 204, action)
+  }
+}
+
 async function qaTools(actor, scopeCode, expectedIds) {
   async function write(path, method, body) {
     const response = await fetch(api + '/api/v1/qa/threads' + path, {
@@ -111,11 +126,25 @@ async function qaTools(actor, scopeCode, expectedIds) {
   assert.equal(scope.tenantId, TEST_TENANT)
   assert.equal(scope.baseId, base)
   assert.equal(scope.scopeCode, scopeCode)
+  assert.deepEqual(scope.documents, [{ id: process.env.TEST_DOCUMENT, version: 1 }])
   assert.deepEqual(scope.feedback.map(row => row.id).sort(), expectedIds.toSorted())
   const latest = await read('/latest')
   assert.deepEqual(latest.feedback.map(row => row.id).sort(), expectedIds.toSorted())
   assert.ok(latest.feedback.every(row => !('rawMessage' in row) && !('customerRef' in row)))
+  read.delegation = { thread: thread.id, version: bound.version, grant: token }
   return read
+}
+
+async function verifyRetrieval(sales, lead, own, other) {
+  const ai = spawn('uv', ['--directory', '../../Backend/Python/insurepulse-ai',
+    'run', '--locked', '--offline', '--extra', 'vector', 'python', 'tests/qa_acceptance.py'],
+    { stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true })
+  const done = new Promise((resolve, reject) => {
+    ai.once('error', reject)
+    ai.once('close', resolve)
+  })
+  ai.stdin.end(JSON.stringify({ sales: sales.delegation, lead: lead.delegation, own, other }))
+  assert.equal(await done, 0, 'FastAPI retrieval acceptance failed')
 }
 
 async function searchWithQaGrant(read, expected) {
@@ -174,6 +203,7 @@ try {
   await admin.request('/' + idA + '/revisions/1/evidence', null, 404)
   await search(admin, first.summary)
   await search(lead, second.summary, second)
+  await publishExample(lead, a)
   const salesTools = await qaTools(a, 'A0', [idA])
   const leadTools = await qaTools(lead, 'A1', [idA, idB])
   await salesTools('/feedback/' + idB + '/revisions/1', 404)
@@ -188,6 +218,7 @@ try {
   await waitReady(lead, 2)
   await search(lead, latest.summary, latest)
   await searchWithQaGrant(leadTools, latest)
+  await verifyRetrieval(salesTools, leadTools, idA, idB)
   console.log('W5 QA real delegation, A0/A1, latest correction and dual retrieval with evidence passed')
   console.log('W4 private drafts, A0, A1, admin, immutable history and stale evidence passed')
 

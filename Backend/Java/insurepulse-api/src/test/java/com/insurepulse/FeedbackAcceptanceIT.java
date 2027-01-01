@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
+import com.insurepulse.identity.AccountService;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -39,6 +40,45 @@ class FeedbackAcceptanceIT {
         runBrowser(port, sql, "qa-smoke");
     }
 
+    // Start this retrieval fixture at the parsed-text boundary. No uploaded file or storage object.
+    private UUID parsedExample(DSLContext db, UUID tenant) {
+        return db.transactionResult(configuration -> {
+            var sql = configuration.dsl();
+            var library = sql.fetchSingle("""
+                    SELECT k.base_id, m.account_id FROM knowledge_member k JOIN team_membership m
+                      ON m.tenant_id=k.tenant_id AND m.id=k.membership_id
+                    WHERE k.tenant_id=? AND k.can_upload
+                    """, tenant);
+            UUID owner = library.get("account_id", UUID.class);
+            UUID base = library.get("base_id", UUID.class);
+            UUID reviewer = sql.fetchSingle("""
+                    SELECT m.account_id FROM knowledge_member k JOIN team_membership m
+                      ON m.tenant_id=k.tenant_id AND m.id=k.membership_id
+                    WHERE k.tenant_id=? AND k.base_id=? AND NOT k.can_upload
+                    """, tenant, base).get(0, UUID.class);
+            AccountService.bind(sql, tenant, owner);
+            UUID doc = UUID.randomUUID();
+            sql.execute("INSERT INTO document(tenant_id,id,base_id,owner_id) VALUES (?,?,?,?)", tenant, doc, base, owner);
+            sql.execute("""
+                    INSERT INTO document_version(tenant_id, document_id, version_no, uploaded_by,
+                        request_key, filename, media_type, size_bytes, sha256, bucket, object_key)
+                    VALUES (?, ?, 1, ?, 'qa-example', '演示条款.txt', 'text/plain', 1, repeat('0',64), 'fixture', ?)
+                    """, tenant, doc, owner, doc.toString());
+            sql.execute("INSERT INTO document_acl VALUES (?,?,?,'allow')", tenant, doc, reviewer);
+            sql.execute("INSERT INTO document_reviewer VALUES (?,?,?)", tenant, doc, reviewer);
+            sql.execute("""
+                    INSERT INTO document_ingest(tenant_id,document_id,version_no,uploaded_by) VALUES (?,?,1,?)
+                    """, tenant, doc, owner);
+            sql.fetchOne("SELECT set_config('insurepulse.dispatch','on',true)");
+            assertThat(sql.execute("""
+                    UPDATE document_ingest SET state='PARSED', scanned_at=now(), parsed_at=now(),
+                      parts='[{"page":null,"paragraph":1,"kind":"paragraph","text":"演示条款规定住院医疗保险免赔额为一千元。"}]'::jsonb
+                    WHERE tenant_id=? AND document_id=?
+                    """, tenant, doc)).isOne();
+            return doc;
+        });
+    }
+
     private void runBrowser(int port, DSLContext sql, String script) throws Exception {
         assertThat(sql.fetchValue("SELECT current_database()")).isEqualTo(System.getenv("POSTGRES_DB"));
         String tenant = sql.fetchSingle("SELECT tenant_id FROM organization WHERE code='insurepulse-local'")
@@ -49,6 +89,9 @@ class FeedbackAcceptanceIT {
                 .redirectErrorStream(true).redirectOutput(log);
         runner.environment().put("API_PORT", Integer.toString(port));
         runner.environment().put("TEST_TENANT", tenant);
+        if (script.equals("publication-smoke")) {
+            runner.environment().put("TEST_DOCUMENT", parsedExample(sql, UUID.fromString(tenant)).toString());
+        }
         runner.environment().put("QA_TOOL_PASSWORD", TOOL_KEY);
         runner.environment().put("PYTHONUTF8", "1");
         var process = runner.start();

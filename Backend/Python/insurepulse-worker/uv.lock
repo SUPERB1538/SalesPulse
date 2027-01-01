@@ -484,18 +484,22 @@ name = "insurepulse-search"
 version = "0.1.0.dev0"
 source = { editable = "../insurepulse-search" }
 dependencies = [
+    { name = "numpy" },
     { name = "opensearch-py" },
     { name = "pydantic" },
     { name = "pymilvus" },
     { name = "python-dotenv" },
+    { name = "requests" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "numpy", specifier = ">=1.26,<3" },
     { name = "opensearch-py", specifier = ">=3,<4" },
     { name = "pydantic", specifier = ">=2.10,<3" },
     { name = "pymilvus", specifier = ">=2.6,<2.7" },
     { name = "python-dotenv", specifier = ">=1.0,<2" },
+    { name = "requests", specifier = ">=2.32,<3" },
 ]
 
 [[package]]

@@ -2,9 +2,11 @@
 
 **保脉 InsurePulse** 是面向保险销售团队的实时反馈助手。第一版面向单个部门，销售人员可记录客户反馈、确认 AI 提取的要点，并在权限范围内查询带出处的答案。
 
-**当前进度**　[W5 Day 2 内部问答工具](Docs/development/week-05.md#day-2-内部问答工具) 已完成。Java 按会话和实时权限提供检索范围、最新反馈、反馈证据和生效文档片段。已有环境需补齐服务端凭据 `QA_TOOL_PASSWORD`。
+**当前进度**　[W5 Day 3 混合检索与证据复核](Docs/development/week-05.md#day-3-混合检索与证据复核) 已完成。FastAPI 按会话授权检索文档和反馈，融合 Milvus 与 OpenSearch 排名，再由 Java 回查当前证据。使用 `./Backend/Python/dev.ps1 qa` 启动带向量依赖的 AI 服务。
 
-[W5 Day 1 独立问答](Docs/development/week-05.md) 已完成。登录默认进入「问保脉」，可新建和切换私人对话、绑定授权知识库及核对当前范围。问题发送、检索和生成将在本周后续接入。
+[W5 Day 2 内部问答工具](Docs/development/week-05.md#day-2-内部问答工具) 已完成。Java 按会话和实时权限提供检索范围、最新反馈、反馈证据和生效文档片段。已有环境需补齐服务端凭据 `QA_TOOL_PASSWORD`。
+
+[W5 Day 1 独立问答](Docs/development/week-05.md) 已完成。登录默认进入「问保脉」，可新建和切换私人对话、绑定授权知识库及核对当前范围。页面发送问题和生成回答将在本周后续接入。
 
 [W4 Day 5 发布状态与端到端验收](Docs/development/week-04.md#day-5-发布状态与端到端验收) 已完成。销售与主管可查看获准反馈的索引进度，检索命中须重新核对权限和版本。四个本机 Keycloak 账号已通过发布、修订、双路召回和权限隔离验收。
 

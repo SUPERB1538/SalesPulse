@@ -5,6 +5,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import numpy as np
+from insurepulse_search import candidates
 from insurepulse_search.settings import SearchSettings
 from insurepulse_worker import vectors
 from insurepulse_worker.embedding import DIM, MODEL, DenseEncoder, model_path
@@ -37,6 +38,7 @@ def main():
     with (
         closing(vectors.connect(SearchSettings.load())) as db,
         patch.object(vectors, "COLLECTION", scratch),
+        patch.object(candidates, "DOCUMENTS", scratch),
     ):
         if db.has_collection(scratch):
             raise RuntimeError("Probe collection already exists")

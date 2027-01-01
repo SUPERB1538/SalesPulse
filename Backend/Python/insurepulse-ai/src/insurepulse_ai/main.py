@@ -7,9 +7,11 @@ from insurepulse_search.settings import SearchSettings
 from pydantic import BaseModel
 
 from .feedback import router as feedback_router
+from .qa import router as qa_router
 
 app = FastAPI(title="InsurePulse AI", version="0.1.0")
 app.include_router(feedback_router)
+app.include_router(qa_router)
 
 
 class Readiness(BaseModel):

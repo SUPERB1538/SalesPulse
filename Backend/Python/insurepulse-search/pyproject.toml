@@ -3,6 +3,8 @@ name = "insurepulse-search"
 version = "0.1.0.dev0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "numpy>=1.26,<3",
+    "requests>=2.32,<3",
     "pymilvus>=2.6,<2.7",
     "opensearch-py>=3,<4",
     "pydantic>=2.10,<3",

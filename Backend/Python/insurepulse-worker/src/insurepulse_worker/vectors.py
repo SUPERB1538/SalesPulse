@@ -6,28 +6,22 @@ from threading import Event
 from uuid import UUID
 
 import requests
+from insurepulse_search.candidates import DOCUMENTS as COLLECTION
+from insurepulse_search.candidates import connect
+from insurepulse_search.candidates import document_vectors as candidates
 from insurepulse_search.settings import SearchSettings
-from pymilvus import DataType, MilvusClient
+from pymilvus import DataType
 from pymilvus.exceptions import MilvusException
 
 from .chunks import chunk_parts, embedding_text
-from .embedding import DIM, MODEL, REVISION, DenseEncoder
+from .embedding import DIM, MODEL, DenseEncoder
 from .ingest import IngestClient
 
-COLLECTION = f"insurepulse_documents_m3_{REVISION[:12]}_v1"
+__all__ = ["candidates", "connect"]
 BATCH = 32
 FIELDS = ("tenant", "base", "department", "owner", "document")
 NUMBERS = ("version", "ordinal", "page", "first", "last", "start", "end")
 logger = logging.getLogger("insurepulse.vectors")
-
-
-def connect(settings):
-    return MilvusClient(
-        uri=f"http://127.0.0.1:{settings.milvus_port}",
-        user="root",
-        password=settings.milvus_root_password.get_secret_value(),
-        timeout=15,
-    )
 
 
 def prepare(db):
@@ -107,31 +101,6 @@ def index_document(db, encoder, job):
         if result["upsert_count"] != len(rows):
             raise RuntimeError("Incomplete vector write")
     return [c.span() for c in chunks]
-
-
-def candidates(db, vector, tenant, base, versions: dict[str, int], limit=10):
-    # Only IDs and locators. The caller must recheck current version, publication
-    # and document ACL in PostgreSQL before resolving any text.
-    if not versions:
-        return []
-    allowed = " or ".join(
-        f'(document == "{UUID(document)}" and version == {int(version)})'
-        for document, version in versions.items()
-    )
-    scope = (
-        f'tenant == "{UUID(tenant)}" and base == "{UUID(base)}" and model == "{MODEL}"'
-    )
-    return db.search(
-        COLLECTION,
-        [vector.tolist()],
-        anns_field="dense",
-        filter=f"{scope} and ({allowed})",
-        limit=limit,
-        search_params={"metric_type": "COSINE", "params": {"ef": max(64, limit)}},
-        output_fields=["document", "version", "ordinal", "page", "first", "last"],
-        consistency_level="Strong",
-        timeout=20,
-    )[0]
 
 
 def process_one(client, db, encoder):

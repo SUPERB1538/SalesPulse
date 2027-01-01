@@ -184,7 +184,7 @@ Flyway 在业务库中管理 `insurepulse` schema 和 `flyway_schema_history`。
 
 ## Python AI 与 Worker
 
-两个应用使用 Python 3.12，各自维护 `.venv`、`pyproject.toml` 和 `uv.lock`，通过相对路径引用同一个 [insurepulse-search](../../Backend/Python/insurepulse-search) 包。这个包只提供配置和检索客户端，无需单独启动。开发时保留三个目录的相对位置。
+两个应用使用 Python 3.12，各自维护 `.venv`、`pyproject.toml` 和 `uv.lock`，通过相对路径引用同一个 [insurepulse-search](../../Backend/Python/insurepulse-search) 包。这个包提供配置、检索客户端、BGE-M3 编码和候选检索，无需单独启动。开发时保留三个目录的相对位置。
 
 ### 首次准备
 
@@ -205,6 +205,7 @@ docker compose up -d --wait --wait-timeout 180 milvus opensearch
 | 目标 | 在仓库根目录执行 |
 | --- | --- |
 | FastAPI | `.\Backend\Python\dev.ps1 ai` |
+| FastAPI 含 [W5 混合检索](week-05.md#day-3-混合检索与证据复核)，与上一项二选一 | `.\Backend\Python\dev.ps1 qa` |
 | 常驻 Worker | `.\Backend\Python\dev.ps1 worker` |
 
 - [存活检查](http://127.0.0.1:8000/health/liveness) 只验证 HTTP 服务能否响应。
