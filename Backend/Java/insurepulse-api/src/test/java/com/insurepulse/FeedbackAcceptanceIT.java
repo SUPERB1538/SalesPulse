@@ -25,8 +25,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 class FeedbackAcceptanceIT {
     private static final String TOOL_KEY = UUID.randomUUID().toString();
 
+    private static int aiPort;
+
     @DynamicPropertySource
     static void toolSecret(DynamicPropertyRegistry properties) {
+        try (var socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
+            aiPort = socket.getLocalPort();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+        properties.add("AI_PORT", () -> aiPort);
         properties.add("QA_TOOL_PASSWORD", () -> TOOL_KEY);
     }
 
@@ -88,6 +96,7 @@ class FeedbackAcceptanceIT {
                 .directory(new File("../../../Frontend/insurepulse-web"))
                 .redirectErrorStream(true).redirectOutput(log);
         runner.environment().put("API_PORT", Integer.toString(port));
+        runner.environment().put("AI_PORT", Integer.toString(aiPort));
         runner.environment().put("TEST_TENANT", tenant);
         if (script.equals("publication-smoke")) {
             runner.environment().put("TEST_DOCUMENT", parsedExample(sql, UUID.fromString(tenant)).toString());

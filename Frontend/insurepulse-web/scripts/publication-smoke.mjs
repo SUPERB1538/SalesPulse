@@ -1,6 +1,7 @@
 // Launched by FeedbackAcceptanceIT. Serve the production build inside Chrome,
 // forwarding only its API calls to the isolated random-port Spring test server.
 import assert from 'node:assert/strict'
+import { verifyRetrieval } from './qa-stream-smoke.mjs'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -135,18 +136,6 @@ async function qaTools(actor, scopeCode, expectedIds) {
   return read
 }
 
-async function verifyRetrieval(sales, lead, own, other) {
-  const ai = spawn('uv', ['--directory', '../../Backend/Python/insurepulse-ai',
-    'run', '--locked', '--offline', '--extra', 'vector', 'python', 'tests/qa_acceptance.py'],
-    { stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true })
-  const done = new Promise((resolve, reject) => {
-    ai.once('error', reject)
-    ai.once('close', resolve)
-  })
-  ai.stdin.end(JSON.stringify({ sales: sales.delegation, lead: lead.delegation, own, other }))
-  assert.equal(await done, 0, 'FastAPI retrieval acceptance failed')
-}
-
 async function searchWithQaGrant(read, expected) {
   const { feedback } = await read('/scope')
   const scope = feedback.map(({ id, version }) => ({ id, revision: version }))
@@ -218,7 +207,7 @@ try {
   await waitReady(lead, 2)
   await search(lead, latest.summary, latest)
   await searchWithQaGrant(leadTools, latest)
-  await verifyRetrieval(salesTools, leadTools, idA, idB)
+  await verifyRetrieval(salesTools, leadTools, idA, idB, a, lead)
   console.log('W5 QA real delegation, A0/A1, latest correction and dual retrieval with evidence passed')
   console.log('W4 private drafts, A0, A1, admin, immutable history and stale evidence passed')
 

@@ -19,6 +19,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
     feedback_ai_password: SecretStr = SecretStr("")
     feedback_provider: str = "rules"
+    qa_provider: str = "sources"
     llm_base_url: str = ""
     llm_model: str = ""
     llm_api_key: SecretStr = SecretStr("")
@@ -48,7 +49,7 @@ SYSTEM = (
 )
 
 
-async def from_model(note: Note, config: Settings) -> Candidates:
+def model_endpoint(config: Settings) -> tuple[str, dict[str, str]]:
     base = httpx.URL(config.llm_base_url)
     local = base.host in {"localhost", "127.0.0.1", "::1"}
     key = config.llm_api_key.get_secret_value()
@@ -64,6 +65,13 @@ async def from_model(note: Note, config: Settings) -> Candidates:
         and not key
     ):
         raise ValueError("model configuration")
+    return str(base).rstrip("/") + "/chat/completions", (
+        {"Authorization": f"Bearer {key}"} if key else {}
+    )
+
+
+async def from_model(note: Note, config: Settings) -> Candidates:
+    url, headers = model_endpoint(config)
     payload = {
         "model": config.llm_model,
         "temperature": 0,
@@ -75,8 +83,8 @@ async def from_model(note: Note, config: Settings) -> Candidates:
     }
     async with httpx.AsyncClient(timeout=12.0, trust_env=False) as client:
         response = await client.post(
-            str(base).rstrip("/") + "/chat/completions",
-            headers={"Authorization": f"Bearer {key}"} if key else {},
+            url,
+            headers=headers,
             json=payload,
         )
     response.raise_for_status()

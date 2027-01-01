@@ -8,10 +8,12 @@ from pydantic import BaseModel
 
 from .feedback import router as feedback_router
 from .qa import router as qa_router
+from .qa_answer import router as qa_answer_router
 
 app = FastAPI(title="InsurePulse AI", version="0.1.0")
 app.include_router(feedback_router)
 app.include_router(qa_router)
+app.include_router(qa_answer_router)
 
 
 class Readiness(BaseModel):

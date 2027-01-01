@@ -62,6 +62,15 @@ class InfrastructureIntegrationTest {
     }
 
     @Test
+    void messagesRequireBearerAuthentication() throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port +
+                "/api/v1/qa/threads/" + java.util.UUID.randomUUID() + "/messages"))
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+        var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(401);
+    }
+
+    @Test
     void localOpenApiIsAvailable() throws Exception {
         JsonNode document = getJson("/v3/api-docs");
         assertThat(document.path("openapi").asString()).startsWith("3.");

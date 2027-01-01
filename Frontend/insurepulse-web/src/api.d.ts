@@ -463,6 +463,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/qa/threads/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 按当前绑定提问，返回经复核的引用与回答事件
+         * @description POST SSE。qa.scope 后返回 qa.citation、qa.delta 或 qa.refusal，异常时返回 qa.scope_changed 或 system.degraded，正常连接以 qa.done 结束。
+         */
+        post: operations["streamQaAnswer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/health": {
         parameters: {
             query?: never;
@@ -688,6 +708,11 @@ export interface components {
             name: string;
             /** Format: int64 */
             publishedCount: number;
+        };
+        QaMessage: {
+            question: string;
+            /** Format: int32 */
+            version: number;
         };
         QaScope: {
             /** Format: date-time */
@@ -1745,6 +1770,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["QaThread"];
+                };
+            };
+        };
+    };
+    streamQaAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QaMessage"];
+            };
+        };
+        responses: {
+            /** @description UTF-8 SSE 事件流 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
                 };
             };
         };

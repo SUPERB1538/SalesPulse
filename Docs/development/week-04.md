@@ -175,7 +175,7 @@ uv --directory Backend/Python/insurepulse-worker run --offline --locked --extra 
 
 ### 隔离验收
 
-准备 W2 的本机 Keycloak 测试账号、七项 Compose 依赖、Chrome、已缓存的 Worker 向量依赖、本地 BGE-M3 和 OpenSearch CA。先留出本机登录回调端口，默认 5173。在仓库根目录用 PowerShell 7 执行以下命令。
+准备 W2 的本机 Keycloak 测试账号、七项 Compose 依赖、Chrome、已缓存的 [Worker 与 AI 向量依赖](week-05.md#本机启动)、本地 BGE-M3 和 OpenSearch CA。W5 Day 4 起，测试浏览器会将登录回调映射到随机端口。在仓库根目录用 PowerShell 7 执行以下命令。
 
 ```powershell
 ./Backend/Java/insurepulse-api/dev.ps1 feedback-e2e

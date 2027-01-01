@@ -11,17 +11,20 @@ assert.match(TEST_TENANT, /^[0-9a-f-]{36}$/)
 assert.match(API_PORT, /^[0-9]+$/)
 export const api = 'http://127.0.0.1:' + API_PORT
 const passwords = JSON.parse(readFileSync(credentials, 'utf8'))
-// Chrome follows the IdP's 302 outside Playwright's initial route. Listen
-// only for the registered loopback callback, never for general site traffic.
+// Chrome follows the IdP redirect outside Playwright's initial route. Keep the
+// registered origin but map its port only inside this test browser.
 const callback = createServer((req, res) => {
   if (req.method !== 'GET' || req.url !== '/auth/callback') return res.writeHead(404).end()
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
   res.end(readFileSync('dist/index.html'))
 })
-callback.listen(Number(new URL(web).port), '127.0.0.1')
+callback.listen(0, '127.0.0.1')
 await once(callback, 'listening')
 callback.unref()
-const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const browser = await chromium.launch({
+  channel: 'chrome', headless: true,
+  args: ['--host-resolver-rules=MAP ' + new URL(web).host + ' 127.0.0.1:' + callback.address().port],
+})
 export const errors = []
 
 export async function signIn(user, path) {

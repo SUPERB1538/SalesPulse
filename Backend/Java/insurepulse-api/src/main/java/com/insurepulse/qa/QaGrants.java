@@ -67,6 +67,14 @@ class QaGrants {
         }
     }
 
+    void revoke(String token) {
+        try {
+            redis.delete(key(token));
+        } catch (DataAccessException ignored) {
+            // The grant already has a hard deadline of at most 60 seconds.
+        }
+    }
+
     private static String key(String token) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));

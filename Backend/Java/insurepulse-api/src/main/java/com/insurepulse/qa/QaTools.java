@@ -97,6 +97,37 @@ public class QaTools {
                 next(documents), next(feedback));
     }
 
+    public record Citation(int number, String kind, UUID id, int version, Integer ordinal,
+                           String filename, Integer page, Integer firstParagraph, Integer lastParagraph,
+                           OffsetDateTime validFrom, OffsetDateTime validUntil, OffsetDateTime confirmedAt,
+                           String quote) {}
+
+    // All proposed citations must still be readable in the same post-generation snapshot.
+    public List<Citation> review(QaGrants.Context ctx, QaAnswer answer) {
+        authorize(ctx);
+        var latest = answer.intent() == QaAnswer.Intent.latest ? latest(ctx, 10).feedback() : List.<Fact>of();
+        var checked = new java.util.ArrayList<Citation>();
+        for (var ref : answer.refs()) {
+            int number = checked.size() + 1;
+            if (ref.kind() == QaAnswer.Kind.document) {
+                var p = passage(ctx, ref.id(), ref.version(), ref.ordinal());
+                if (!ref.matches(p.body())) throw hidden();
+                checked.add(new Citation(number, "document", p.documentId(), p.version(), p.ordinal(),
+                        p.filename(), p.page(), p.firstParagraph(), p.lastParagraph(),
+                        p.validFrom(), p.validUntil(), null, ref.quote()));
+            } else {
+                var f = answer.intent() == QaAnswer.Intent.latest
+                        ? latest.stream().filter(row -> row.id().equals(ref.id()) && row.revision() == ref.version())
+                                .findFirst().orElseThrow(QaTools::hidden)
+                        : feedback(ctx, ref.id(), ref.version());
+                if (!ref.matches(f.summary())) throw hidden();
+                checked.add(new Citation(number, "feedback", f.id(), f.revision(), null, null, null,
+                        null, null, null, null, f.confirmedAt(), ref.quote()));
+            }
+        }
+        return List.copyOf(checked);
+    }
+
     private static UUID next(List<Ref> refs) {
         return refs.size() > PAGE_SIZE ? refs.get(PAGE_SIZE - 1).id() : null;
     }

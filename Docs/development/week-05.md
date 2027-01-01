@@ -7,7 +7,7 @@
 | Day 1 已完成 | 独立入口、私人会话、绑定与范围快照 | 账号隔离、撤权、空绑定、幂等与并发 |
 | Day 2 已完成 | Java 为问答提供内部作用域、最新记录和证据读取接口 | 身份与会话绑定，按当前版本及权限取数 |
 | Day 3 已完成 | FastAPI、LangGraph 路由与混合取证 | Milvus、OpenSearch、RRF 融合，回查 PostgreSQL |
-| Day 4 计划 | OpenAI 兼容模型、SSE、Redis 限流和连接管理 | 引用白名单、拒答、超时与断线处理 |
+| Day 4 已完成 | OpenAI 兼容模型、SSE、Redis 限流和连接管理 | 引用白名单、拒答、超时与断线处理 |
 | Day 5 计划 | 对话消息、证据面板和端到端验收 | 同题异权、来源回溯、异常回退 |
 
 ## Day 1 使用方式
@@ -43,7 +43,7 @@ pnpm --dir Frontend/insurepulse-web dev
 
 ## 验证
 
-在仓库根目录用 PowerShell 7 执行。浏览器验收需要本机 Chrome、Keycloak 演示账号和空闲的登录回调端口（默认 5173）。[qa-e2e](../../Frontend/insurepulse-web/scripts/qa-smoke.mjs) 复用 W4 的临时数据库和随机 Spring 端口，退出时清理临时库，不往演示库写入对话。W4 回归另需已准备的本机向量环境，见 [W4 验收](week-04.md#隔离验收)。
+在仓库根目录用 PowerShell 7 执行。浏览器验收需要本机 Chrome 和 Keycloak 演示账号。测试浏览器将已注册的回调地址映射到随机本地端口。[qa-e2e](../../Frontend/insurepulse-web/scripts/qa-smoke.mjs) 复用 W4 的临时数据库和随机 Spring 端口，退出时清理临时库，不往演示库写入对话。W4 回归另需已准备的本机向量环境，见 [W4 验收](week-04.md#隔离验收)。
 
 ```powershell
 ./Backend/Java/insurepulse-api/dev.ps1 verify
@@ -135,8 +135,53 @@ uv --directory Backend/Python/insurepulse-ai sync --locked --extra vector --inex
 
 ### Day 3 验收
 
-准备好两个向量环境后运行上方验证命令。两项独立验收自行启动临时服务，使用临时库，运行时请留出 5173 端口。检索验收以离线模式加载已安装的向量依赖。
+准备好两个向量环境后运行上方验证命令。两项独立验收自行启动临时服务，使用临时库和随机回调端口。检索验收以离线模式加载已安装的向量依赖。
 
 - Java 84 项、Python 118 项、前端 13 项通过。另通过 Ruff、OpenAPI 对照、TypeScript、生产构建和检索连接检查。[Python 测试](../../Backend/Python/insurepulse-ai/tests/test_qa.py) 涵盖路由、分页、跨页排序、RRF 去重、空授权、撤权、错误定位及上游故障。
 - `qa-e2e` 验证四账号访问隔离、绑定与刷新、并发和 8 档屏宽。`feedback-e2e` 使用真实 Keycloak 登录、本机 BGE-M3、Milvus、OpenSearch 和 [FastAPI 应用内请求](../../Backend/Python/insurepulse-ai/tests/qa_acceptance.py)。同题下销售 A 无法得到同事的记录，主管 C 的两路检索都将目标记录排在第一。更正后只返回新修订。
 - 测试文档从合成的已解析条款开始，不覆盖原件上传与扫描。Worker 实际分块和写入双索引，经两个账号提交、审批及发布后，同一问题取回条款正文和销售反馈。退出时清理合成索引记录与临时数据库。该样例用于核对流程与权限，未评估大规模召回率或答案质量。
+
+## Day 4 带引用的回答与 SSE
+
+承接 [Day 3 提交](https://github.com/SUPERB1538/SalesPulse/commit/f76070c6e1b0459b434d6ad8242ecb0ad62e3629)。[Java 网关](../../Backend/Java/insurepulse-api/src/main/java/com/insurepulse/qa/QaStreamController.java) 提供受 Keycloak 保护的问答事件流。[Python 编排](../../Backend/Python/insurepulse-ai/src/insurepulse_ai/qa_answer.py) 使用 Day 3 检索结果，按当前问题生成带编号的摘录。Day 5 再接入聊天页面、消息与证据面板。
+
+### 模型配置与数据范围
+
+沿用 Day 3 的 Java 和 `./Backend/Python/dev.ps1 qa` 启动方式。Python 首次使用时读取仓库根目录的模型设置，修改后重启该进程。QA 与反馈建议分别开关，已配置反馈模型的环境也默认只展示检索资料。
+
+| 配置 | 行为 |
+| --- | --- |
+| `QA_PROVIDER=sources` 或未设置 | 不调用生成模型。最新记录直接展示 SQL 摘要，其他命中按资料模式返回。 |
+| `QA_PROVIDER=model` | 仅在允许传输问题和已授权摘录时启用。使用 `LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY`，向兼容 OpenAI 的 `/chat/completions` 请求结构化 JSON。非回环地址仅允许 HTTPS 且要求密钥。 |
+
+1. Java 接收 `POST /api/v1/qa/threads/{id}/messages`，使用 Bearer JWT，正文为 `{"version":2,"question":"住院医疗保险免赔额的条款是什么？"}`。版本取本次打开的会话绑定版本。问题为 1 至 500 字符。不要把令牌拼到 URL 中。浏览器可使用 `fetch` 发 POST 并按 SSE 空行拆分事件。
+2. Java 只向本机 Python 的 `POST /internal/v1/qa/threads/{thread}/versions/{version}/answer` 转发问题、服务凭据和本次临时授权。问题中含明显敏感字段时拒答。模型输入只含问题及至多 5 条资料的临时编号、类型和文本。来源和问题中的明显注入指令、长数字和邮箱等按规则拦截。该检测无法保证识别全部敏感信息，外部服务只应用于获准发送的内容。
+3. 要求主题检索的候选与问题至少有一组连续两个字符相同，筛选前去掉常见提问词，避免向量近邻单独触发回答。此规则可能漏掉同义表达，也不能证明语义相关。只接受本次白名单中的编号和对应完整原句，最多 3 条。禁止模型生成持久化 ID、链接、权限或各类操作。任一编号、原句或结构校验失败时整份拒答。最新跟进展示最多 3 条获准摘要，独立于生成模型和索引。
+4. Java 收到结果后，重新检查短时授权，在一个新的数据库快照内复核会话、版本、ACL 和全部引用原句，再按来源逐条推送。以纯文本显示引用，不将来源文本当成 HTML。文件引用不授予原件下载权限。这里采用核验完成后分段发送，模型的原始 token 不对浏览器开放。
+
+### 流式接口
+
+响应为 `text/event-stream`，每个事件有本次连接 UUID、递增序号和单行 JSON 数据。事件含义如下。
+
+| 事件 | 消费方式 |
+| --- | --- |
+| `qa.scope` | 确认绑定版本、知识库 ID 和反馈范围。仅表示已经开始处理。 |
+| `qa.citation` | 引用号、来源类型、ID、版本、摘录及定位。文档带文件名、段落、页码与有效期，反馈带确认时间。 |
+| `qa.delta` | 拼接已复核的文本，按 `citation` 对应引用号。另含数据时点 `asOf` 和路由 `intent`。区分部门文件与跟进观察。 |
+| `qa.refusal` | `insufficient` 表示缺少可用依据，`unsupported` 表示问题超出当前能力，`redaction_required` 提醒脱敏，`invalid_citation` 表示未能核实引用。 |
+| `qa.scope_changed` | 清空本次草稿并刷新会话。生成期间换绑、撤权或引用版本已变化时停止交付。 |
+| `system.degraded` | `model_unavailable` 时仅展示资料。检索失败或网关等待超时不展示正文。 |
+| `qa.done` | 一次请求结束。状态为 `answered`、`sources`、`refused`、`scope_changed` 或 `failed`。断线未收到结束事件时丢弃未完成结果，重新提问重新鉴权。当前不持久化、不跨连接重放。 |
+
+- 开流前参数错误返回 400，认证或授权失败返回 401/403，他人会话返回 404，未绑定或绑定已改变返回 409，超限返回 429，依赖不可用返回 503。
+- [Redis 限流](../../Backend/Java/insurepulse-api/src/main/java/com/insurepulse/qa/QaConnections.java) 按租户与账户原子检查最近 60 秒最多 10 次、同时最多 2 条连接。开发默认单实例最多 16 条。Redis 只记录短期授权、随机连接号及时间，不保存问题或回复。
+- 模型最多等待 12 秒，Java 等待 Python 上限 20 秒，等待期间每 2 秒发送 SSE 注释心跳。连接超时 25 秒。完成或断线后释放连接、取消未完成调用并撤销本次授权，异常中断时连接租约 30 秒过期。
+
+### Day 4 验收
+
+沿用本页验证命令，`feedback-e2e` 增加了 [SSE 验收](../../Frontend/insurepulse-web/scripts/qa-stream-smoke.mjs)。它在本机随机端口启动 Uvicorn 和模拟的 OpenAI 兼容服务，使用真实的 Spring、Redis、Keycloak、PostgreSQL、BGE-M3、Milvus 和 OpenSearch。测试模型在本地运行，便于稳定复现错误引用、故障、超时及权限变化。例行验收不向外部模型发送数据。
+
+- Java 89 项、Python 130 项、前端 13 项通过。另通过 Ruff、OpenAPI 与 Java 对照、TypeScript、生产构建及两项独立验收。
+- 四账号页面验收覆盖 8 档屏宽。SSE 验收覆盖同题 A0 拒答和 A1 引用、文档与反馈混合引用、SQL 最新版本、无效引用整体拒答、服务不可用及 12 秒超时降级。
+- 两条连接在等待模型时，第三条返回 429。中断其中一条后可再次提问。另一条在生成期间解除绑定后仅收到范围变化和结束事件，未交付引用和回答。隔离 Redis 测试另验证 60 秒滑动窗口、连接租约、重复释放和不同账户独立计数。
+- 另用 `deepseek-flash` 单独验证一条合成免赔额问题，返回一条与演示条款逐字匹配的有效引用。该调用只验证真实模型接口与回答校验，未测量大规模回答质量或并发延迟。

@@ -156,6 +156,54 @@
         ]
       }
     },
+    "/api/v1/qa/threads/{id}/messages": {
+      "post": {
+        "tags": [
+          "qa-stream-controller"
+        ],
+        "summary": "按当前绑定提问，返回经复核的引用与回答事件",
+        "description": "POST SSE。qa.scope 后返回 qa.citation、qa.delta 或 qa.refusal，异常时返回 qa.scope_changed 或 system.degraded，正常连接以 qa.done 结束。",
+        "operationId": "streamQaAnswer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QaMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "UTF-8 SSE 事件流",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/knowledge-bases/{baseId}/documents": {
       "get": {
         "tags": [
@@ -1675,6 +1723,24 @@
         },
         "required": [
           "title"
+        ]
+      },
+      "QaMessage": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "question": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "question",
+          "version"
         ]
       },
       "Version": {

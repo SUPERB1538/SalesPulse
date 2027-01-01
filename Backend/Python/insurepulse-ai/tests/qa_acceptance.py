@@ -7,6 +7,7 @@ import re
 import sys
 
 import httpx
+import uvicorn
 
 from insurepulse_ai.main import app
 from insurepulse_ai.qa import PATH
@@ -15,7 +16,7 @@ from insurepulse_ai.qa import PATH
 async def main():
     if not re.fullmatch("insurepulse_w4_[a-f0-9]{32}", os.environ["POSTGRES_DB"]):
         raise ValueError("Requires an isolated acceptance database")
-    data = json.load(sys.stdin)
+    data = json.loads(sys.stdin.readline())
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -72,6 +73,28 @@ async def main():
     print(
         "W5 FastAPI + LangGraph: latest SQL, A0/A1 isolation, RRF and revised evidence passed"
     )
+
+    if os.environ.get("QA_SSE_TEST") == "1":
+        server = uvicorn.Server(
+            uvicorn.Config(
+                app,
+                host="127.0.0.1",
+                port=int(os.environ["AI_PORT"]),
+                access_log=False,
+                log_level="warning",
+            )
+        )
+        task = asyncio.create_task(server.serve())
+        while not server.started:
+            if task.done():
+                raise RuntimeError("Test server failed")
+            await asyncio.sleep(0.05)
+        print("QA_READY", flush=True)
+        try:
+            await asyncio.to_thread(sys.stdin.readline)
+        finally:
+            server.should_exit = True
+            await task
 
 
 if __name__ == "__main__":

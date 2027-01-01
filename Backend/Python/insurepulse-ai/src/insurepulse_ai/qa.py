@@ -213,6 +213,19 @@ def invoke(thread, version, question, grant):
 async def query(
     thread: UUID, version: int, request: Request, response: Response
 ) -> Result:
+    text, grant = await authorized_question(version, request, response)
+    return await run(thread, version, text, grant)
+
+
+def sensitive(text: str) -> bool:
+    return bool(
+        re.search(
+            r"(?:\d[\s-]*){11}|[\w.+-]+@[\w.-]+\.\w+|身份证|银行卡号|病历号", text
+        )
+    )
+
+
+async def authorized_question(version: int, request: Request, response: Response):
     secret = config().password.get_secret_value().encode()
     supplied = request.headers.get("X-QA-Key", "").encode()
     grant = request.headers.get("X-QA-Grant", "")
@@ -234,11 +247,13 @@ async def query(
         raise HTTPException(400, "invalid question") from None
     if not 0 < version <= 2147483647 or not text or len(text) > 500 or "\x00" in text:
         raise HTTPException(400, "invalid question")
-    if re.search(
-        r"(?:\d[\s-]*){11}|[\w.+-]+@[\w.-]+\.\w+|身份证|银行卡号|病历号", text
-    ):
+    if sensitive(text):
         raise HTTPException(422, "redaction required")
     response.headers["Cache-Control"] = "no-store"
+    return text, grant
+
+
+async def run(thread, version, text, grant):
     try:
         return await run_in_threadpool(invoke, thread, version, text, grant)
     except ToolError as exc:

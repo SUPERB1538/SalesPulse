@@ -208,6 +208,7 @@ docker compose up -d --wait --wait-timeout 180 milvus opensearch
 | FastAPI 含 [W5 混合检索](week-05.md#day-3-混合检索与证据复核)，与上一项二选一 | `.\Backend\Python\dev.ps1 qa` |
 | 常驻 Worker | `.\Backend\Python\dev.ps1 worker` |
 
+- [W5 问答与 SSE](week-05.md#day-4-带引用的回答与-sse) 使用 `qa` 启动。`QA_PROVIDER` 默认 `sources`。仅在允许发送问题和授权摘录的环境设置 `QA_PROVIDER=model`，并配置 `LLM_BASE_URL`、`LLM_MODEL` 和 `LLM_API_KEY`。修改后重启 Python 服务。
 - [存活检查](http://127.0.0.1:8000/health/liveness) 只验证 HTTP 服务能否响应。
 - [就绪检查](http://127.0.0.1:8000/health/readiness) 使用 PyMilvus 列出集合，使用 opensearch-py 检查集群状态和 SmartCN 中文分词。空集合允许通过。两个依赖均可用时返回 HTTP 200 和 `{"status":"UP","milvus":true,"opensearch":true}`，否则返回 HTTP 503 和各自的可用状态。
 - [Swagger UI](http://127.0.0.1:8000/docs) 和 [OpenAPI JSON](http://127.0.0.1:8000/openapi.json) 描述当前健康检查接口。AI 只绑定本机，业务请求后续通过 Java API 进入。
